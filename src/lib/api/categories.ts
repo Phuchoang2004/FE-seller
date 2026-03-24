@@ -30,7 +30,7 @@ const mapCategoryList = (data: any): Category[] => {
 };
 
 export const fetchCategories = async (): Promise<Category[]> => {
-  const res = await api.get<ApiResponse<Category[]>>("/categories/active");
+  const res = await api.get<ApiResponse<Category[]>>("/categories?pageNumber=1&pageSize=1000");
   return mapCategoryList(unwrapData(res.data));
 };
 
