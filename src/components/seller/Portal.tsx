@@ -1,0 +1,99 @@
+import { Routes, Route, useNavigate, useLocation } from "react-router-dom";
+import { Store } from "lucide-react";
+import {
+  DashboardOutlined,
+  ShoppingOutlined,
+  InboxOutlined,
+  FileTextOutlined,
+  SettingOutlined,
+} from "@ant-design/icons";
+import { DashboardLayout, ProfileLayout } from "../layouts";
+import { ProfilePage } from "../shared/pages/profile";
+import { DashboardPage } from "./dashboard";
+import { ProductsPage } from "./products";
+import { InventoryPage } from "./inventory";
+import { OrdersPage } from "./orders";
+import { SettingsPage } from "./settings";
+
+interface SellerPortalProps {
+  onLogout: () => void;
+}
+
+const sellerMenuItems = [
+  { key: "dashboard", icon: <DashboardOutlined />, label: "Dashboard" },
+  { key: "products", icon: <ShoppingOutlined />, label: "Products" },
+  { key: "inventory", icon: <InboxOutlined />, label: "Inventory" },
+  { key: "orders", icon: <FileTextOutlined />, label: "Orders" },
+  { key: "settings", icon: <SettingOutlined />, label: "Settings" },
+];
+
+const SellerLogo = () => (
+  <div className="bg-gradient-to-br from-emerald-500 to-teal-600 rounded-lg p-1.5">
+    <Store className="size-5 text-white" />
+  </div>
+);
+
+// Map route paths to menu keys
+const getMenuKeyFromPath = (pathname: string): string => {
+  const path = pathname.replace(/^\/+/, "") || "dashboard";
+  return path;
+};
+
+export function SellerPortal({ onLogout }: SellerPortalProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const currentKey = getMenuKeyFromPath(location.pathname);
+
+  const handleMenuClick = (key: string) => {
+    if (key === "dashboard") {
+      navigate("/");
+    } else {
+      navigate(`/${key}`);
+    }
+  };
+
+  const handleNavigate = (page: string) => {
+    if (page === "dashboard") {
+      navigate("/");
+    } else {
+      navigate(`/${page}`);
+    }
+  };
+
+  // Profile page has its own layout
+  if (location.pathname === "/profile") {
+    return (
+      <ProfileLayout
+        logo={<SellerLogo />}
+        title="Seller Portal"
+        onBack={() => navigate("/")}
+      >
+        <ProfilePage
+          onNavigate={handleNavigate}
+          onLogout={onLogout}
+        />
+      </ProfileLayout>
+    );
+  }
+
+  return (
+    <DashboardLayout
+      menuItems={sellerMenuItems}
+      selectedKey={currentKey}
+      onMenuClick={handleMenuClick}
+      logo={<SellerLogo />}
+      title="Seller Portal"
+      onProfileClick={() => navigate("/profile")}
+      onLogout={onLogout}
+    >
+      <Routes>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Routes>
+    </DashboardLayout>
+  );
+}
