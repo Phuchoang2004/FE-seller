@@ -11,7 +11,7 @@ export type Category = {
 };
 
 const unwrapData = <T>(response: ApiResponse<T> | Record<string, any>): T | undefined => {
-  return response?.data ?? response?.Data;
+  return response?.data  
 };
 
 const mapCategory = (category: any): Category => ({

@@ -488,6 +488,7 @@ export function ProductManagement() {
   };
 
   const getCategoryName = (categoryId: number) => {
+    console.log(existingImageCount)
     const category = categories.find((c) => c.categoryId === categoryId);
     return category?.categoryName || `Category ${categoryId}`;
   };
