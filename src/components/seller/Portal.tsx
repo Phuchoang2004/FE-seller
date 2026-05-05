@@ -5,6 +5,7 @@ import {
   ShoppingOutlined,
   InboxOutlined,
   FileTextOutlined,
+  BarChartOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
 import { DashboardLayout, ProfileLayout } from "../layouts";
@@ -13,6 +14,7 @@ import { DashboardPage } from "./dashboard";
 import { ProductsPage } from "./products";
 import { InventoryPage } from "./inventory";
 import { OrdersPage } from "./orders";
+import { StatisticsPage } from "./statistics";
 import { SettingsPage } from "./settings";
 
 interface SellerPortalProps {
@@ -24,6 +26,7 @@ const sellerMenuItems = [
   { key: "products", icon: <ShoppingOutlined />, label: "Products" },
   { key: "inventory", icon: <InboxOutlined />, label: "Inventory" },
   { key: "orders", icon: <FileTextOutlined />, label: "Orders" },
+  { key: "statistics", icon: <BarChartOutlined />, label: "Statistics" },
   { key: "settings", icon: <SettingOutlined />, label: "Settings" },
 ];
 
@@ -92,6 +95,7 @@ export function SellerPortal({ onLogout }: SellerPortalProps) {
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/orders" element={<OrdersPage />} />
+        <Route path="/statistics" element={<StatisticsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </DashboardLayout>

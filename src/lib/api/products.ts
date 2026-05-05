@@ -24,6 +24,11 @@ export type ProductSku = {
   weightKg?: number;
   dimensionsCm?: string;
   stock: number;
+  quantityReserved?: number;
+  quantitySold?: number;
+  reorderPoint?: number;
+  reorderQuantity?: number;
+  lastRestockedAt?: string | null;
   images?: ProductImage[];
 };
 
@@ -227,6 +232,11 @@ const mapProductSku = (s: any): ProductSku => ({
   weightKg: s.weightKg ?? s.WeightKg,
   dimensionsCm: s.dimensionsCm ?? s.DimensionsCm,
   stock: Number(s.stock ?? s.Stock ?? 0),
+  quantityReserved: Number(s.quantityReserved ?? s.QuantityReserved ?? 0),
+  quantitySold: Number(s.quantitySold ?? s.QuantitySold ?? 0),
+  reorderPoint: Number(s.reorderPoint ?? s.ReorderPoint ?? 0),
+  reorderQuantity: Number(s.reorderQuantity ?? s.ReorderQuantity ?? 0),
+  lastRestockedAt: s.lastRestockedAt ?? s.LastRestockedAt ?? null,
   images: mapProductImages(s.images ?? s.Images),
 });
 
@@ -365,7 +375,7 @@ const enrichProductsWithSkus = async (products: Product[]): Promise<Product[]> =
         const primaryImage = defaultSku.images?.find((image) => image.isPrimary) ?? defaultSku.images?.[0];
         return {
           ...product,
-          sku: defaultSku.sellerSku || defaultSku.sku || product.sku,
+          sku: defaultSku.sku || product.sku,
           stock: defaultSku.stock,
           inStock: defaultSku.stock > 0,
           imageUrl: pickFirstNonEmptyString(product.imageUrl, primaryImage?.imageUrl),

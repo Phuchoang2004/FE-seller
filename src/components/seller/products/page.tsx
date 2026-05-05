@@ -62,6 +62,9 @@ import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
 
 const { Title, Text } = Typography;
 
+const fmtVND = (n: number) =>
+  new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Math.round(n));
+
 const RESERVED_ATTR_KEYS = new Set([
   "sellerSku",
   "SellerSku",
@@ -95,10 +98,12 @@ const extractUserAttrs = (raw?: string): { key: string; value: string }[] => {
 
 const buildVariantAttributes = (
   attrs: { key: string; value: string }[],
-  sellerSku: string,
+  sellerSku: string | undefined,
   parentProductId?: number | null,
 ): string => {
-  const base: Record<string, unknown> = { sellerSku };
+  const base: Record<string, unknown> = {};
+  // Only include sellerSku when it actually has a value — never write undefined/empty
+  if (sellerSku) base.sellerSku = sellerSku;
   if (parentProductId) base.parentProductId = parentProductId;
   for (const { key, value } of attrs) {
     const k = key.trim();
@@ -114,7 +119,7 @@ const formatVariantLabel = (sku: ProductSku): string => {
     .filter(([key, value]) => !RESERVED_ATTR_KEYS.has(key) && typeof value !== "object")
     .map(([key, value]) => `${key}: ${value}`);
   if (user.length > 0) return user.join(" · ");
-  return sku.sellerSku || sku.sku || `SKU #${sku.skuId ?? ""}`;
+  return sku.sku || `SKU #${sku.skuId ?? ""}`;
 };
 
 interface ImageDraft {
@@ -134,6 +139,8 @@ interface ProductFormData {
   parentSkuId: number | null;
   variantAttrs: { key: string; value: string }[];
   images: ImageDraft[];
+  /** Preserved from the existing default SKU so it isn't regenerated on every edit */
+  existingSellerSku?: string;
 }
 
 const emptyForm: ProductFormData = {
@@ -377,6 +384,7 @@ export function ProductManagement() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["seller-products"], refetchType: "active" }),
         queryClient.invalidateQueries({ queryKey: ["seller-all-products"], refetchType: "active" }),
+        queryClient.invalidateQueries({ queryKey: ["seller-skus-inventory"] }),
       ]);
       resetForm();
       setIsModalOpen(false);
@@ -414,6 +422,7 @@ export function ProductManagement() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["product-skus", variables.productId] }),
         queryClient.invalidateQueries({ queryKey: ["seller-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["seller-skus-inventory"] }),
       ]);
       toast.success("SKU updated");
       closeSkuModal();
@@ -427,6 +436,7 @@ export function ProductManagement() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["product-skus", variables.productId] }),
         queryClient.invalidateQueries({ queryKey: ["seller-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["seller-skus-inventory"] }),
       ]);
       toast.success("SKU removed");
     },
@@ -441,6 +451,7 @@ export function ProductManagement() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["product-skus", variables.productId] }),
         queryClient.invalidateQueries({ queryKey: ["seller-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["seller-skus-inventory"] }),
       ]);
       toast.success("SKU variant added");
       closeSkuModal();
@@ -571,7 +582,15 @@ export function ProductManagement() {
     const parentSkuToken = normalizeSkuToken(selectedParent?.sku);
     const baseSkuToken = normalizeSkuToken(form.name);
     const autoSuffix = Date.now().toString().slice(-5);
-    const sellerSku = isVariant ? `${parentSkuToken}-${autoSuffix}` : `${baseSkuToken}-${autoSuffix}`;
+    // When editing: preserve whatever sellerSku was already stored (may be undefined
+    // for products created before the sellerSku system — leave it undefined so we
+    // don't suddenly inject a generated code and change the display).
+    // When creating: always generate a fresh code from the product/variant name.
+    const sellerSku: string | undefined = editingId
+      ? form.existingSellerSku          // undefined is fine — buildVariantAttributes omits it
+      : isVariant
+        ? `${parentSkuToken}-${autoSuffix}`
+        : `${baseSkuToken}-${autoSuffix}`;
     const variantAttributes = buildVariantAttributes(form.variantAttrs, sellerSku, form.parentSkuId);
 
     // Flatten all selected categories (mains first to keep primary = first main)
@@ -692,6 +711,7 @@ export function ProductManagement() {
       parentSkuId: parentId,
       variantAttrs,
       images: formImages,
+      existingSellerSku: defaultSku?.sellerSku || undefined,
     });
     setIsEditingVariant(parentId !== null);
     setDeletedImageIds([]);
@@ -961,7 +981,7 @@ export function ProductManagement() {
               width: 180,
               render: (_, r) => (
                 <code style={{ fontSize: 11, background: "#f5f5f5", padding: "2px 6px", borderRadius: 4 }}>
-                  {r.sellerSku || r.sku}
+                  {r.sku}
                 </code>
               ),
             },
@@ -970,7 +990,7 @@ export function ProductManagement() {
               dataIndex: "price",
               key: "price",
               width: 90,
-              render: (p: number) => `$${Number(p).toFixed(2)}`,
+              render: (p: number) => fmtVND(Number(p)),
             },
             {
               title: "Stock",
@@ -1109,7 +1129,7 @@ export function ProductManagement() {
       dataIndex: "price",
       key: "price",
       width: 90,
-      render: (price: number) => `$${price.toFixed(2)}`,
+      render: (price: number) => fmtVND(price),
       sorter: (a, b) => a.price - b.price,
     },
     {
