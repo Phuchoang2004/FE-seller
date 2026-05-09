@@ -20,6 +20,33 @@ import {
   type SellerStatus,
 } from "../../../lib/api/orders";
 
+const RESERVED_VARIANT_KEYS = new Set([
+  "sellerSku", "SellerSku", "sellerSKU",
+  "parentSku", "ParentSku", "parentProductId",
+  "sku", "Sku",
+]);
+
+function formatVariantDescription(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const pairs = Object.entries(parsed)
+      .filter(([k, v]) => !RESERVED_VARIANT_KEYS.has(k) && typeof v !== "object")
+      .filter(([k, v]) => k.trim().length > 0 || (v != null && String(v).length > 0))
+      .map(([k, v]) => {
+        const val = v == null ? "" : String(v);
+        if (k && val) return `${k}: ${val}`;
+        return k || val;
+      });
+    return pairs.length > 0 ? pairs.join(" · ") : null;
+  } catch {
+    const trimmed = raw.trim();
+    if (trimmed === "" || trimmed === "{}" || trimmed === "null") return null;
+    return trimmed;
+  }
+}
+
 // 4-state model: created → confirmed → delivered, with cancelled as alt terminal.
 // No delivery system yet, so sellers can also jump created → delivered directly.
 // (legacy `processing` / `shipped` rows still allow moving forward, just in case)
@@ -117,25 +144,33 @@ function OrderDetailDialog({ orderId }: { orderId: number }) {
         <div className="py-8 text-center"><Loader2 className="size-6 animate-spin mx-auto text-muted-foreground" /></div>
       ) : order ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div><p className="text-muted-foreground">Order Number</p><p className="font-mono font-medium">{order.orderNumber}</p></div>
-            <div><p className="text-muted-foreground">Date</p><p>{new Date(order.createdAt).toLocaleDateString()}</p></div>
-            <div><p className="text-muted-foreground">Status</p><Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge></div>
-            <div><p className="text-muted-foreground">Total</p><p className="font-medium">{fmtVND(order.totalAmount)}</p></div>
+          <div className="space-y-3 text-sm">
+            <div className="min-w-0">
+              <p className="text-muted-foreground">Order Number</p>
+              <p className="font-mono font-medium break-all">{order.orderNumber}</p>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div><p className="text-muted-foreground">Date</p><p>{new Date(order.createdAt).toLocaleDateString()}</p></div>
+              <div><p className="text-muted-foreground">Status</p><Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge></div>
+              <div><p className="text-muted-foreground">Total</p><p className="font-medium">{fmtVND(order.totalAmount)}</p></div>
+            </div>
           </div>
           <Separator />
           <div className="space-y-3">
             <p className="text-sm font-medium">Items</p>
-            {order.items.map((item) => (
-              <div key={item.orderItemId} className="flex justify-between text-sm">
-                <div>
-                  <p>{item.productName}</p>
-                  {item.variantDescription && <p className="text-xs text-muted-foreground">{item.variantDescription}</p>}
-                  <p className="text-xs text-muted-foreground">SKU: {item.sku} · Qty: {item.quantity}</p>
+            {order.items.map((item) => {
+              const variantLabel = formatVariantDescription(item.variantDescription);
+              return (
+                <div key={item.orderItemId} className="flex justify-between text-sm">
+                  <div>
+                    <p>{item.productName}</p>
+                    {variantLabel && <p className="text-xs text-muted-foreground">{variantLabel}</p>}
+                    <p className="text-xs text-muted-foreground">SKU: {item.sku} · Qty: {item.quantity}</p>
+                  </div>
+                  <p className="text-primary">{fmtVND(item.subtotal)}</p>
                 </div>
-                <p className="text-primary">{fmtVND(item.subtotal)}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <Separator />
           <div className="text-sm space-y-1">

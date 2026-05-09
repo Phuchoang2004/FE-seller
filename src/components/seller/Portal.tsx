@@ -31,7 +31,13 @@ const sellerMenuItems = [
 ];
 
 const SellerLogo = () => (
-  <div className="bg-gradient-to-br from-emerald-500 to-teal-600 rounded-lg p-1.5">
+  // Inline `style` for the gradient because Tailwind v4 doesn't reliably
+  // compile `from-emerald-500 to-teal-600` here, leaving a transparent box
+  // and an invisible white icon in light mode.
+  <div
+    className="rounded-lg p-1.5"
+    style={{ backgroundImage: "linear-gradient(135deg, #10b981 0%, #0d9488 100%)" }}
+  >
     <Store className="size-5 text-white" />
   </div>
 );
