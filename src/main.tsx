@@ -24,7 +24,23 @@ if (savedTheme === "dark") {
   }
 }
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Fetch once per mount; don't hammer the backend if it's down or on every window focus.
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      // Consider data fresh for 5 minutes so remounts (e.g. route changes) don't refetch immediately.
+      staleTime: 5 * 60 * 1000,
+      // Keep cached data for 10 minutes after last observer unmounts.
+      gcTime: 10 * 60 * 1000,
+    },
+    mutations: {
+      retry: false,
+    },
+  },
+});
 
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>

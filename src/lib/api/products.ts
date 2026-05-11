@@ -24,6 +24,11 @@ export type ProductSku = {
   weightKg?: number;
   dimensionsCm?: string;
   stock: number;
+  quantityReserved?: number;
+  quantitySold?: number;
+  reorderPoint?: number;
+  reorderQuantity?: number;
+  lastRestockedAt?: string | null;
   images?: ProductImage[];
 };
 
@@ -73,14 +78,18 @@ export type Product = {
   weightKg?: number;
   dimensionsCm?: string;
   status?: string;
+  isSuspended?: boolean;
   viewCount?: number;
   categoryId: number;
   categoryIds?: number[];
+  categoryNames?: string[];
+  primaryCategoryName?: string;
   categoryName?: string;
   sellerId: number;
   sellerName?: string;
   createdAt?: string;
   updatedAt?: string;
+  skus?: ProductSku[];
 };
 
 export type PaginatedResponse<T> = {
@@ -105,6 +114,9 @@ export type ProductQueryParams = PaginationParams & {
   brand?: string;
   search?: string;
   inStock?: boolean;
+  status?: string;
+  primaryOnly?: boolean;
+  includeSuspended?: boolean;
 };
 
 export type ProductImagePayload = {
@@ -220,6 +232,11 @@ const mapProductSku = (s: any): ProductSku => ({
   weightKg: s.weightKg ?? s.WeightKg,
   dimensionsCm: s.dimensionsCm ?? s.DimensionsCm,
   stock: Number(s.stock ?? s.Stock ?? 0),
+  quantityReserved: Number(s.quantityReserved ?? s.QuantityReserved ?? 0),
+  quantitySold: Number(s.quantitySold ?? s.QuantitySold ?? 0),
+  reorderPoint: Number(s.reorderPoint ?? s.ReorderPoint ?? 0),
+  reorderQuantity: Number(s.reorderQuantity ?? s.ReorderQuantity ?? 0),
+  lastRestockedAt: s.lastRestockedAt ?? s.LastRestockedAt ?? null,
   images: mapProductImages(s.images ?? s.Images),
 });
 
@@ -248,6 +265,8 @@ const mapProduct = (product: any): Product => {
 
   const rawCategoryIds = product?.categoryIds ?? product?.CategoryIds;
   const categoryId = product?.categoryId ?? product?.CategoryId ?? (Array.isArray(rawCategoryIds) ? rawCategoryIds[0] : 0) ?? 0;
+  const rawCategoryNames = product?.categoryNames ?? product?.CategoryNames;
+  const primaryCategoryName = product?.primaryCategoryName ?? product?.PrimaryCategoryName;
 
   return {
     id: product?.id ?? product?.Id ?? 0,
@@ -268,14 +287,20 @@ const mapProduct = (product: any): Product => {
     weightKg: product?.weightKg ?? product?.WeightKg,
     dimensionsCm: product?.dimensionsCm ?? product?.DimensionsCm,
     status: product?.status ?? product?.Status,
+    isSuspended: product?.isSuspended ?? product?.IsSuspended ?? false,
     viewCount: product?.viewCount ?? product?.ViewCount ?? 0,
     categoryId,
     categoryIds: Array.isArray(rawCategoryIds) ? rawCategoryIds : categoryId ? [categoryId] : [],
-    categoryName: product?.categoryName ?? product?.CategoryName,
+    categoryNames: Array.isArray(rawCategoryNames) ? rawCategoryNames : undefined,
+    primaryCategoryName,
+    categoryName: product?.categoryName ?? product?.CategoryName ?? primaryCategoryName,
     sellerId: product?.sellerId ?? product?.SellerId ?? 0,
     sellerName: product?.sellerName ?? product?.SellerName,
     createdAt: product?.createdAt ?? product?.CreatedAt,
     updatedAt: product?.updatedAt ?? product?.UpdatedAt,
+    skus: Array.isArray(product?.skus ?? product?.Skus)
+      ? (product?.skus ?? product?.Skus).map(mapProductSku)
+      : undefined,
   };
 };
 
@@ -350,13 +375,14 @@ const enrichProductsWithSkus = async (products: Product[]): Promise<Product[]> =
         const primaryImage = defaultSku.images?.find((image) => image.isPrimary) ?? defaultSku.images?.[0];
         return {
           ...product,
-          sku: defaultSku.sellerSku || defaultSku.sku || product.sku,
+          sku: defaultSku.sku || product.sku,
           stock: defaultSku.stock,
           inStock: defaultSku.stock > 0,
           imageUrl: pickFirstNonEmptyString(product.imageUrl, primaryImage?.imageUrl),
           images: defaultSku.images?.length ? defaultSku.images : product.images,
           weightKg: defaultSku.weightKg ?? product.weightKg,
           dimensionsCm: defaultSku.dimensionsCm ?? product.dimensionsCm,
+          skus,
         };
       } catch {
         return product;
@@ -386,6 +412,13 @@ export const fetchProductVariants = async (productId: number): Promise<ProductSk
 export const fetchProductSkusByProductId = async (productId: number): Promise<ProductSku[]> => {
   const res = await api.get<ApiResponse<any>>(`/products/${productId}/skus?pageNumber=1&pageSize=100`);
   return extractItems(unwrapData(res.data)).map(mapProductSku);
+};
+
+export const fetchProductSkuById = async (skuId: number): Promise<ProductSku> => {
+  const res = await api.get<ApiResponse<any>>(`/skus/${skuId}`);
+  const sku = unwrapData(res.data);
+  if (!sku) throw new Error("Product SKU not found");
+  return mapProductSku(sku);
 };
 
 export const fetchProductById = async (id: number): Promise<Product> => {
@@ -439,6 +472,13 @@ export const deleteSellerProduct = async (id: number): Promise<void> => {
   await api.delete(`/products/seller/${id}`);
 };
 
+export const restoreSellerProduct = async (id: number): Promise<Product> => {
+  const res = await api.put<ApiResponse<any>>(`/products/seller/${id}/restore`);
+  const p = unwrapData(res.data);
+  if (!p) throw new Error(res.data.message || "Failed to restore product");
+  return mapProduct(p);
+};
+
 export const createSellerProductSku = async (productId: number, payload: ProductSkuCreatePayload): Promise<ProductSku> => {
   const res = await api.post<ApiResponse<any>>("/skus/seller", buildSkuCreatePayload(productId, payload));
   const sku = unwrapData(res.data);
@@ -451,6 +491,28 @@ export const updateSellerProductSku = async (skuId: number, payload: ProductSkuU
   const sku = unwrapData(res.data);
   if (!sku) throw new Error(res.data.message || "Failed to update SKU");
   return mapProductSku(sku);
+};
+
+export const fetchSellerSkus = async (params?: PaginationParams): Promise<PaginatedResponse<ProductSku>> => {
+  const res = await api.get<ApiResponse<any>>(`/skus/seller${buildQueryString(params)}`);
+  const data = unwrapData(res.data);
+  const items = extractItems(data).map(mapProductSku);
+  const totalCount = data?.totalCount ?? data?.TotalCount ?? items.length;
+  const pageNumber = data?.pageNumber ?? data?.PageNumber ?? params?.pageNumber ?? 1;
+  const pageSize = data?.pageSize ?? data?.PageSize ?? params?.pageSize ?? items.length ?? 1;
+  const totalPages = data?.totalPages ?? data?.TotalPages ?? Math.max(1, Math.ceil(totalCount / Math.max(pageSize, 1)));
+
+  return {
+    items,
+    totalCount,
+    pageNumber,
+    pageSize,
+    totalPages,
+  };
+};
+
+export const deleteSellerProductSku = async (skuId: number): Promise<void> => {
+  await api.delete(`/skus/seller/${skuId}`);
 };
 
 export const upsertSellerDefaultSku = async (

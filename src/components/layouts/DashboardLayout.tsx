@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Layout, Menu, Button, theme, Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import {
@@ -8,6 +8,25 @@ import {
   LogoutOutlined,
 } from "@ant-design/icons";
 import { ThemeToggle } from "../shared/components";
+
+// AntD's Sider defaults to `theme="dark"`, which sets the menu items' text
+// (and inherited icon) color to a near-white `#fff8`. We override the Sider
+// background to the app's `colorBgContainer` (white in light mode), which
+// produces white-on-white invisible icons. Reading the `.dark` class from
+// <html> lets us pin Sider/Menu to the matching theme so colours line up.
+const useIsDarkMode = () => {
+  const [isDark, setIsDark] = useState(
+    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  );
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains("dark"));
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+  return isDark;
+};
 
 const { Header, Sider, Content } = Layout;
 
@@ -38,6 +57,8 @@ export function DashboardLayout({
 }: DashboardLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const { token } = theme.useToken();
+  const isDark = useIsDarkMode();
+  const siderTheme: "light" | "dark" = isDark ? "dark" : "light";
 
   const userMenuItems: MenuProps["items"] = [
     {
@@ -61,6 +82,7 @@ export function DashboardLayout({
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Sider
+        theme={siderTheme}
         trigger={null}
         collapsible
         collapsed={collapsed}
@@ -80,11 +102,12 @@ export function DashboardLayout({
           {!collapsed && <span className="font-semibold truncate" style={{ color: token.colorText }}>{title}</span>}
         </div>
         <Menu
+          theme={siderTheme}
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => onMenuClick(key)}
-          style={{ borderRight: 0 }}
+          style={{ borderRight: 0, background: token.colorBgContainer }}
         />
       </Sider>
       <Layout>
