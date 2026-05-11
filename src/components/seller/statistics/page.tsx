@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   DollarSign, Package, ShoppingCart, TrendingUp,
-  TrendingDown, Loader2, AlertCircle, AlertTriangle,
+  Loader2, AlertCircle, AlertTriangle,
   BarChart2, ArrowUpRight, ArrowDownRight, FlaskConical,
 } from "lucide-react";
 import { isMockEnabled, setMockEnabled, buildMockSellerDashboard } from "../../../lib/mock-data";
