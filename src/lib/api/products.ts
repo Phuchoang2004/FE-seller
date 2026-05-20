@@ -503,6 +503,12 @@ export const deleteSellerProductSku = async (skuId: number): Promise<void> => {
   await api.delete(`/skus/seller/${skuId}`);
 };
 
+export const restoreSellerProductSku = async (skuId: number): Promise<ProductSku | undefined> => {
+  const res = await api.put<ApiResponse<any>>(`/skus/seller/${skuId}/restore`);
+  const data = unwrapData(res.data);
+  return data ? mapProductSku(data) : undefined;
+};
+
 export const upsertSellerDefaultSku = async (
   productId: number,
   payload: ProductSkuCreatePayload

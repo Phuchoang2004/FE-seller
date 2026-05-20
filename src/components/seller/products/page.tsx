@@ -50,6 +50,7 @@ import {
   updateSellerProduct,
   updateSellerProductSku,
   deleteSellerProductSku,
+  restoreSellerProductSku,
   upsertSellerDefaultSku,
   fetchProductSkusByProductId,
   fetchProductById,
@@ -369,6 +370,19 @@ export function ProductManagement() {
       toast.success("SKU removed");
     },
     onError: (err: any) => toast.error(err.response?.data?.message || "Unable to remove SKU"),
+  });
+
+  const restoreSkuMutation = useMutation({
+    mutationFn: (payload: { skuId: number; productId: number }) => restoreSellerProductSku(payload.skuId),
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["product-skus", variables.productId] }),
+        queryClient.invalidateQueries({ queryKey: ["seller-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["seller-skus-inventory"] }),
+      ]);
+      toast.success("SKU restored");
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || "Unable to restore SKU"),
   });
 
   const addVariantSkuMutation = useMutation({
@@ -905,23 +919,33 @@ export function ProductManagement() {
                     icon={<EditOutlined />}
                     onClick={() => openEditSku(r, productId)}
                   />
-                  <Popconfirm
-                    title="Remove this SKU?"
-                    description={r.isDefault ? "Default SKU cannot usually be removed." : "This SKU will be removed."}
-                    onConfirm={() => r.skuId && deleteSkuMutation.mutate({ skuId: r.skuId, productId })}
-                    okText="Remove"
-                    cancelText="Cancel"
-                    okButtonProps={{ danger: true }}
-                    disabled={r.isDefault}
-                  >
+                  {r.isActive === false ? (
                     <AntButton
                       type="text"
                       size="small"
-                      danger
-                      icon={<DeleteOutlined />}
-                      disabled={r.isDefault}
+                      icon={<ReloadOutlined />}
+                      title="Restore this SKU"
+                      onClick={() => r.skuId && restoreSkuMutation.mutate({ skuId: r.skuId, productId })}
                     />
-                  </Popconfirm>
+                  ) : (
+                    <Popconfirm
+                      title="Remove this SKU?"
+                      description={r.isDefault ? "Default SKU cannot usually be removed." : "This SKU will be removed."}
+                      onConfirm={() => r.skuId && deleteSkuMutation.mutate({ skuId: r.skuId, productId })}
+                      okText="Remove"
+                      cancelText="Cancel"
+                      okButtonProps={{ danger: true }}
+                      disabled={r.isDefault}
+                    >
+                      <AntButton
+                        type="text"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        disabled={r.isDefault}
+                      />
+                    </Popconfirm>
+                  )}
                 </Space>
               ),
             },
