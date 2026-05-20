@@ -14,8 +14,10 @@ export type ProductSku = {
   productId?: number;
   productName?: string;
   sku: string;
-  sellerSku?: string;
-  variantAttributes: string;
+  /** Variant colour, e.g. "Black" (null when the SKU has no colour). */
+  color?: string | null;
+  /** Variant size, e.g. "M" or "EU40" (null when the SKU has no size). */
+  size?: string | null;
   price: number;
   costPrice?: number;
   compareAtPrice?: number;
@@ -33,7 +35,8 @@ export type ProductSku = {
 };
 
 export type ProductSkuCreatePayload = {
-  variantAttributes: string;
+  color?: string | null;
+  size?: string | null;
   price: number;
   costPrice?: number;
   compareAtPrice?: number;
@@ -46,7 +49,8 @@ export type ProductSkuCreatePayload = {
 };
 
 export type ProductSkuUpdatePayload = {
-  variantAttributes?: string;
+  color?: string | null;
+  size?: string | null;
   price?: number;
   costPrice?: number;
   compareAtPrice?: number;
@@ -199,31 +203,13 @@ const mapProductImages = (images: unknown): ProductImage[] => {
   }));
 };
 
-const parseSellerSku = (variantAttributes: unknown): string | undefined => {
-  if (typeof variantAttributes !== "string" || variantAttributes.trim().length === 0) return undefined;
-  try {
-    const parsed = JSON.parse(variantAttributes);
-    const sellerSku =
-      parsed?.sellerSku ??
-      parsed?.SellerSku ??
-      parsed?.sellerSKU ??
-      parsed?.SELLER_SKU;
-    if (typeof sellerSku === "string" && sellerSku.trim().length > 0) {
-      return sellerSku.trim().toUpperCase();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-};
-
 const mapProductSku = (s: any): ProductSku => ({
   skuId: s.skuId ?? s.SkuId,
   productId: s.productId ?? s.ProductId,
   productName: s.productName ?? s.ProductName,
   sku: s.sku ?? s.Sku ?? "",
-  sellerSku: parseSellerSku(s.variantAttributes ?? s.VariantAttributes),
-  variantAttributes: s.variantAttributes ?? s.VariantAttributes ?? "{}",
+  color: s.color ?? s.Color ?? null,
+  size: s.size ?? s.Size ?? null,
   price: Number(s.price ?? s.Price ?? 0),
   costPrice: s.costPrice ?? s.CostPrice,
   compareAtPrice: s.compareAtPrice ?? s.CompareAtPrice,
@@ -341,7 +327,8 @@ const buildSkuImages = (payload: { imageUrl?: string; images?: ProductImagePaylo
 
 const buildSkuCreatePayload = (productId: number, payload: ProductSkuCreatePayload) => ({
   productId,
-  variantAttributes: payload.variantAttributes,
+  color: payload.color ?? null,
+  size: payload.size ?? null,
   price: payload.price,
   costPrice: payload.costPrice,
   compareAtPrice: payload.compareAtPrice,
@@ -352,7 +339,8 @@ const buildSkuCreatePayload = (productId: number, payload: ProductSkuCreatePaylo
 });
 
 const buildSkuUpdatePayload = (payload: ProductSkuUpdatePayload) => ({
-  variantAttributes: payload.variantAttributes,
+  color: payload.color ?? null,
+  size: payload.size ?? null,
   price: payload.price,
   costPrice: payload.costPrice,
   compareAtPrice: payload.compareAtPrice,
@@ -523,7 +511,8 @@ export const upsertSellerDefaultSku = async (
   const defaultSku = existingSkus.find((s) => s.isDefault) ?? existingSkus[0];
   if (defaultSku?.skuId) {
     const updatePayload: ProductSkuUpdatePayload = {
-      variantAttributes: payload.variantAttributes,
+      color: payload.color ?? null,
+      size: payload.size ?? null,
       price: payload.price,
       costPrice: payload.costPrice,
       compareAtPrice: payload.compareAtPrice,

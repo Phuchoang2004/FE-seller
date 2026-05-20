@@ -30,7 +30,7 @@ import {
   BranchesOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
-import { Upload, Image as ImageIcon, Package, Search, Link2, Loader2 } from "lucide-react";
+import { Upload, Image as ImageIcon, Package, Search, Loader2 } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Card, CardContent } from "../../ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
@@ -52,12 +52,14 @@ import {
   deleteSellerProductSku,
   upsertSellerDefaultSku,
   fetchProductSkusByProductId,
+  fetchProductById,
   uploadFile,
   getUploadUrl,
   fetchCategories,
 } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { Badge } from "../../ui/badge";
+import { PRODUCT_COLORS, PRODUCT_SIZES, swatchColor, variantLabel } from "../../../lib/productOptions";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
 
 const { Title, Text } = Typography;
@@ -65,61 +67,9 @@ const { Title, Text } = Typography;
 const fmtVND = (n: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Math.round(n));
 
-const RESERVED_ATTR_KEYS = new Set([
-  "sellerSku",
-  "SellerSku",
-  "sellerSKU",
-  "SELLER_SKU",
-  "parentProductId",
-  "ParentProductId",
-]);
-
 const normalizeSkuToken = (value?: string) => {
   const raw = (value || "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   return raw || "SKU";
-};
-
-const parseVariantAttributes = (raw?: string): Record<string, unknown> => {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-};
-
-const extractUserAttrs = (raw?: string): { key: string; value: string }[] => {
-  const parsed = parseVariantAttributes(raw);
-  return Object.entries(parsed)
-    .filter(([key, value]) => !RESERVED_ATTR_KEYS.has(key) && typeof value !== "object")
-    .map(([key, value]) => ({ key, value: String(value ?? "") }));
-};
-
-const buildVariantAttributes = (
-  attrs: { key: string; value: string }[],
-  sellerSku: string | undefined,
-  parentProductId?: number | null,
-): string => {
-  const base: Record<string, unknown> = {};
-  // Only include sellerSku when it actually has a value — never write undefined/empty
-  if (sellerSku) base.sellerSku = sellerSku;
-  if (parentProductId) base.parentProductId = parentProductId;
-  for (const { key, value } of attrs) {
-    const k = key.trim();
-    if (!k || RESERVED_ATTR_KEYS.has(k)) continue;
-    base[k] = value;
-  }
-  return JSON.stringify(base);
-};
-
-const formatVariantLabel = (sku: ProductSku): string => {
-  const attrs = parseVariantAttributes(sku.variantAttributes);
-  const user = Object.entries(attrs)
-    .filter(([key, value]) => !RESERVED_ATTR_KEYS.has(key) && typeof value !== "object")
-    .map(([key, value]) => `${key}: ${value}`);
-  if (user.length > 0) return user.join(" · ");
-  return sku.sku || `SKU #${sku.skuId ?? ""}`;
 };
 
 interface ImageDraft {
@@ -137,10 +87,9 @@ interface ProductFormData {
   mainCategoryIds: number[];
   subCategoryIds: number[];
   parentSkuId: number | null;
-  variantAttrs: { key: string; value: string }[];
+  color: string;
+  size: string;
   images: ImageDraft[];
-  /** Preserved from the existing default SKU so it isn't regenerated on every edit */
-  existingSellerSku?: string;
 }
 
 const emptyForm: ProductFormData = {
@@ -151,24 +100,25 @@ const emptyForm: ProductFormData = {
   mainCategoryIds: [],
   subCategoryIds: [],
   parentSkuId: null,
-  variantAttrs: [],
+  color: "",
+  size: "",
   images: [],
 };
 
 interface SkuFormData {
   price: number;
   stock: number;
-  variantAttrs: { key: string; value: string }[];
+  color: string;
+  size: string;
   images: ImageDraft[];
-  sellerSku: string;
 }
 
 const emptySkuForm: SkuFormData = {
   price: 0,
   stock: 0,
-  variantAttrs: [],
+  color: "",
+  size: "",
   images: [],
-  sellerSku: "",
 };
 
 export function ProductManagement() {
@@ -178,7 +128,6 @@ export function ProductManagement() {
   // ---- Product modal state ----
   const [form, setForm] = useState<ProductFormData>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [isEditingVariant, setIsEditingVariant] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [deletedImageIds, setDeletedImageIds] = useState<number[]>([]);
@@ -280,27 +229,6 @@ export function ProductManagement() {
       return matchesSearch && matchesCategory && matchesStock && matchesStatus;
     });
   }, [products, searchText, categoryFilter, stockFilter, productStatusFilter, categories]);
-
-  // ---- Parent product options ----
-  const parentProductOptions = useMemo(
-    () =>
-      allProducts
-        .filter((p) => {
-          if (p.id === editingId) return false;
-          const isVariantOfOther = allProducts.some(
-            (other) =>
-              other.id !== p.id && other.sku && p.sku && p.sku.startsWith(other.sku + "-"),
-          );
-          return p.isDefault && !isVariantOfOther;
-        })
-        .map((p) => ({
-          value: p.id,
-          label: p.name,
-          searchText: `${p.name} ${p.sku || ""} `.toLowerCase(),
-          sku: p.sku || "",
-        })),
-    [allProducts, editingId],
-  );
 
   const selectedParent = useMemo(() => {
     if (!form.parentSkuId) return null;
@@ -462,7 +390,6 @@ export function ProductManagement() {
   const resetForm = () => {
     setForm(emptyForm);
     setEditingId(null);
-    setIsEditingVariant(false);
     setDeletedImageIds([]);
     setActiveTab("basic");
   };
@@ -510,17 +437,6 @@ export function ProductManagement() {
       images: prev.images.map((img, i) => ({ ...img, isPrimary: i === index })),
     }));
   };
-
-  // ---- Variant attr pair helpers (product form) ----
-  const setAttr = (index: number, patch: Partial<{ key: string; value: string }>) => {
-    setForm((prev) => ({
-      ...prev,
-      variantAttrs: prev.variantAttrs.map((a, i) => (i === index ? { ...a, ...patch } : a)),
-    }));
-  };
-  const addAttr = () => setForm((prev) => ({ ...prev, variantAttrs: [...prev.variantAttrs, { key: "", value: "" }] }));
-  const removeAttr = (index: number) =>
-    setForm((prev) => ({ ...prev, variantAttrs: prev.variantAttrs.filter((_, i) => i !== index) }));
 
   // ---- Submit (create/update product) ----
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -579,20 +495,6 @@ export function ProductManagement() {
         }));
     const primaryImageUrl = uploaded.find((img) => img.isPrimary)?.imageUrl || uploaded[0]?.imageUrl;
 
-    const parentSkuToken = normalizeSkuToken(selectedParent?.sku);
-    const baseSkuToken = normalizeSkuToken(form.name);
-    const autoSuffix = Date.now().toString().slice(-5);
-    // When editing: preserve whatever sellerSku was already stored (may be undefined
-    // for products created before the sellerSku system — leave it undefined so we
-    // don't suddenly inject a generated code and change the display).
-    // When creating: always generate a fresh code from the product/variant name.
-    const sellerSku: string | undefined = editingId
-      ? form.existingSellerSku          // undefined is fine — buildVariantAttributes omits it
-      : isVariant
-        ? `${parentSkuToken}-${autoSuffix}`
-        : `${baseSkuToken}-${autoSuffix}`;
-    const variantAttributes = buildVariantAttributes(form.variantAttrs, sellerSku, form.parentSkuId);
-
     // Flatten all selected categories (mains first to keep primary = first main)
     const categoryIds = [...form.mainCategoryIds, ...form.subCategoryIds];
     // Pick first sub-category name as "brand/collection" fallback for compat
@@ -601,7 +503,8 @@ export function ProductManagement() {
       : undefined;
 
     const skuPayload: ProductSkuCreatePayload = {
-      variantAttributes,
+      color: form.color || null,
+      size: form.size || null,
       price: form.price,
       stock: form.stock,
       isDefault: !isCreatingVariant,
@@ -646,8 +549,16 @@ export function ProductManagement() {
     }
   };
 
-  const handleEdit = (id: number) => {
-    const product = products.find((p) => p.id === id);
+  const handleEdit = async (id: number) => {
+    // The list endpoint (ProductSummaryDto) carries no images/skus — fetch the
+    // full product so the form pre-loads existing images instead of asking for
+    // them to be added again.
+    let product = products.find((p) => p.id === id);
+    try {
+      product = await fetchProductById(id);
+    } catch {
+      // keep the list summary as a fallback
+    }
     if (!product) return;
     setEditingId(id);
 
@@ -697,9 +608,8 @@ export function ProductManagement() {
       }
     }
 
-    // Load default SKU variant attrs if present
+    // Load default SKU color/size if present
     const defaultSku = product.skus?.find((s) => s.isDefault) ?? product.skus?.[0];
-    const variantAttrs = extractUserAttrs(defaultSku?.variantAttributes);
 
     setForm({
       name: product.name,
@@ -709,11 +619,10 @@ export function ProductManagement() {
       mainCategoryIds: mains,
       subCategoryIds: subs,
       parentSkuId: parentId,
-      variantAttrs,
+      color: defaultSku?.color ?? "",
+      size: defaultSku?.size ?? "",
       images: formImages,
-      existingSellerSku: defaultSku?.sellerSku || undefined,
     });
-    setIsEditingVariant(parentId !== null);
     setDeletedImageIds([]);
     setIsModalOpen(true);
   };
@@ -731,9 +640,9 @@ export function ProductManagement() {
     setSkuForm({
       price: sku.price,
       stock: sku.stock,
-      variantAttrs: extractUserAttrs(sku.variantAttributes),
+      color: sku.color ?? "",
+      size: sku.size ?? "",
       images: imgs,
-      sellerSku: sku.sellerSku || "",
     });
     setSkuModalOpen(true);
   };
@@ -808,7 +717,7 @@ export function ProductManagement() {
             imageUrl,
             isPrimary: img.isPrimary,
             displayOrder: i + 1,
-            altText: skuForm.sellerSku || "",
+            altText: variantLabel(skuForm.color, skuForm.size),
           });
         }
       } catch {
@@ -837,20 +746,13 @@ export function ProductManagement() {
         }));
     const primaryImageUrl = uploaded.find((img) => img.isPrimary)?.imageUrl || uploaded[0]?.imageUrl;
 
-    const parentProduct = allProducts.find((p) => p.id === skuTargetProductId);
-    const fallbackToken = normalizeSkuToken(parentProduct?.sku || parentProduct?.name);
-    const existingSellerSku =
-      skuForm.sellerSku && skuForm.sellerSku.trim().length > 0
-        ? skuForm.sellerSku.trim().toUpperCase()
-        : `${fallbackToken}-${Date.now().toString().slice(-5)}`;
-    const variantAttributes = buildVariantAttributes(skuForm.variantAttrs, existingSellerSku, null);
-
     if (editingSku?.skuId) {
       updateSkuMutation.mutate({
         skuId: editingSku.skuId,
         productId: skuTargetProductId,
         data: {
-          variantAttributes,
+          color: skuForm.color || null,
+          size: skuForm.size || null,
           price: skuForm.price,
           stock: skuForm.stock,
           imageUrl: primaryImageUrl,
@@ -861,7 +763,8 @@ export function ProductManagement() {
       addVariantSkuMutation.mutate({
         productId: skuTargetProductId,
         skuPayload: {
-          variantAttributes,
+          color: skuForm.color || null,
+          size: skuForm.size || null,
           price: skuForm.price,
           stock: skuForm.stock,
           isDefault: false,
@@ -871,18 +774,6 @@ export function ProductManagement() {
       });
     }
   };
-
-  // ---- SKU Variant attr pair helpers (sku form) ----
-  const setSkuAttr = (index: number, patch: Partial<{ key: string; value: string }>) => {
-    setSkuForm((prev) => ({
-      ...prev,
-      variantAttrs: prev.variantAttrs.map((a, i) => (i === index ? { ...a, ...patch } : a)),
-    }));
-  };
-  const addSkuAttr = () =>
-    setSkuForm((prev) => ({ ...prev, variantAttrs: [...prev.variantAttrs, { key: "", value: "" }] }));
-  const removeSkuAttr = (index: number) =>
-    setSkuForm((prev) => ({ ...prev, variantAttrs: prev.variantAttrs.filter((_, i) => i !== index) }));
 
   // ---- Expanded SKU row component (inline) ----
   const ExpandedSkus = ({ productId }: { productId: number }) => {
@@ -971,7 +862,7 @@ export function ProductManagement() {
               render: (_, r) => (
                 <Space size={4} wrap>
                   {r.isDefault && <Tag color="gold">Default</Tag>}
-                  <Text>{formatVariantLabel(r)}</Text>
+                  <Text>{variantLabel(r.color, r.size)}</Text>
                 </Space>
               ),
             },
@@ -980,7 +871,7 @@ export function ProductManagement() {
               key: "sku",
               width: 180,
               render: (_, r) => (
-                <code style={{ fontSize: 11, background: "#f5f5f5", padding: "2px 6px", borderRadius: 4 }}>
+                <code className="bg-muted text-foreground" style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4 }}>
                   {r.sku}
                 </code>
               ),
@@ -1102,7 +993,7 @@ export function ProductManagement() {
       key: "sku",
       width: 180,
       render: (sku: string) => (
-        <code style={{ fontSize: 11, background: "#f5f5f5", padding: "2px 6px", borderRadius: 4 }}>
+        <code className="bg-muted text-foreground" style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4 }}>
           {sku || "-"}
         </code>
       ),
@@ -1116,13 +1007,16 @@ export function ProductManagement() {
     {
       title: "Status",
       key: "status",
-      width: 100,
-      render: (_, record) =>
-        record.isSuspended ? (
-          <Tag color="red">Suspended</Tag>
-        ) : (
-          <Tag color="green">Active</Tag>
-        ),
+      width: 130,
+      render: (_, record) => {
+        if (record.isSuspended) return <Tag color="red">Suspended</Tag>;
+        const s = (record.status ?? "active").toLowerCase();
+        if (s === "active")   return <Tag color="green">Approved</Tag>;
+        if (s === "inactive") return <Tag color="orange">Pending Review</Tag>;
+        if (s === "draft")    return <Tag color="gold">Draft</Tag>;
+        if (s === "archived") return <Tag>Archived</Tag>;
+        return <Tag>{s}</Tag>;
+      },
     },
     {
       title: "Price",
@@ -1175,14 +1069,14 @@ export function ProductManagement() {
               onClick={() => handleEdit(record.id)}
             />
             <Popconfirm
-              title="Suspend product"
-              description="Product will be hidden from the store but kept in the database."
+              title="Delete product"
+              description="If the product has existing orders, it will be suspended (kept for order history) and you can restore it later. Otherwise it will be permanently deleted."
               onConfirm={() => deleteMutation.mutate(record.id)}
-              okText="Suspend"
+              okText="Delete"
               cancelText="Cancel"
               okButtonProps={{ danger: true }}
             >
-              <AntButton type="text" danger icon={<DeleteOutlined />} title="Suspend" />
+              <AntButton type="text" danger icon={<DeleteOutlined />} title="Delete" />
             </Popconfirm>
           </Space>
         ),
@@ -1448,11 +1342,11 @@ export function ProductManagement() {
                 <Row gutter={12}>
                   <Col xs={12} sm={8}>
                     <Text strong>
-                      Price ($) <span style={{ color: "#ff4d4f" }}>*</span>
+                      Price (₫) <span style={{ color: "#ff4d4f" }}>*</span>
                     </Text>
                     <InputNumber
                       min={0}
-                      step={0.01}
+                      step={1000}
                       value={form.price}
                       onChange={(v) => setForm({ ...form, price: Number(v ?? 0) })}
                       style={{ width: "100%" }}
@@ -1479,123 +1373,49 @@ export function ProductManagement() {
                 </Divider>
 
                 <div>
-                  <Text strong>Parent Product (optional - makes this a variant)</Text>
-                  <AntSelect
-                    showSearch
-                    allowClear={!isEditingVariant}
-                    disabled={isEditingVariant}
-                    placeholder="Search default products by name or SKU..."
-                    value={form.parentSkuId ?? undefined}
-                    onChange={(value) => {
-                      if (value == null) {
-                        setForm({ ...form, parentSkuId: null });
-                        return;
-                      }
-                      const parent = allProducts.find((p) => p.id === value);
-                      let newMains = form.mainCategoryIds;
-                      let newSubs = form.subCategoryIds;
-                      if (parent) {
-                        const parentIds = parent.categoryIds && parent.categoryIds.length > 0
-                          ? parent.categoryIds
-                          : parent.categoryId
-                          ? [parent.categoryId]
-                          : [];
-                        const mains: number[] = [];
-                        const subs: number[] = [];
-                        for (const cid of parentIds) {
-                          const cat = categories.find((c) => c.categoryId === cid);
-                          if (!cat) continue;
-                          if (cat.parentCategoryId) {
-                            subs.push(cat.categoryId);
-                            if (!mains.includes(cat.parentCategoryId)) mains.push(cat.parentCategoryId);
-                          } else if (!mains.includes(cat.categoryId)) {
-                            mains.push(cat.categoryId);
-                          }
-                        }
-                        if (mains.length > 0) newMains = mains;
-                        if (subs.length > 0) newSubs = subs;
-                      }
-                      setForm({ ...form, parentSkuId: value, mainCategoryIds: newMains, subCategoryIds: newSubs });
-                    }}
-                    options={parentProductOptions}
-                    filterOption={(input, option) => {
-                      const opt = parentProductOptions.find((o) => o.value === option?.value);
-                      return opt?.searchText.includes(input.toLowerCase()) ?? false;
-                    }}
-                    optionRender={(option) => {
-                      const opt = parentProductOptions.find((o) => o.value === option.value);
-                      return (
-                        <div className="flex items-center justify-between py-1">
-                          <span>{opt?.label}</span>
-                          {opt?.sku && (
-                            <code className="text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded ml-2">
-                              {opt.sku}
-                            </code>
-                          )}
-                        </div>
-                      );
-                    }}
-                    style={{ width: "100%" }}
-                    suffixIcon={<Search className="size-4 text-muted-foreground" />}
-                  />
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    {isEditingVariant
-                      ? "This product is already a variant. Parent cannot be changed."
-                      : isVariant
-                      ? "Creating in variant mode will add a new SKU to the selected parent."
-                      : "Leave empty to create a product with its default SKU."}
+                  <Text strong>Variant</Text>
+                  <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
+                    Optional. Pick a colour and/or size for this SKU.
                   </Text>
-                </div>
-
-                {isVariant && selectedParent && (
-                  <div className="p-2 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded">
-                    <div className="flex items-center gap-2 text-blue-800 dark:text-blue-200">
-                      <Link2 className="size-4" />
-                      <span className="text-sm font-medium">Variant of "{selectedParent.name}"</span>
-                    </div>
-                    <p className="text-xs text-blue-600 dark:text-blue-300 mt-1">
-                      Parent SKU:{" "}
-                      <code className="bg-blue-100 dark:bg-blue-900 px-1 rounded">{selectedParent.sku}</code>
-                    </p>
-                  </div>
-                )}
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <Text strong>Variant Attributes</Text>
-                    <AntButton size="small" type="dashed" icon={<PlusOutlined />} onClick={addAttr}>
-                      Add
-                    </AntButton>
-                  </div>
-                  {form.variantAttrs.length === 0 ? (
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      Optional. Add key/value pairs like color=Red, size=XL.
-                    </Text>
-                  ) : (
-                    <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                      {form.variantAttrs.map((a, i) => (
-                        <Row key={i} gutter={8}>
-                          <Col flex="1">
-                            <AntInput
-                              placeholder="Key (e.g. color)"
-                              value={a.key}
-                              onChange={(e) => setAttr(i, { key: e.target.value })}
-                            />
-                          </Col>
-                          <Col flex="1">
-                            <AntInput
-                              placeholder="Value (e.g. Red)"
-                              value={a.value}
-                              onChange={(e) => setAttr(i, { value: e.target.value })}
-                            />
-                          </Col>
-                          <Col flex="none">
-                            <AntButton danger icon={<DeleteOutlined />} onClick={() => removeAttr(i)} />
-                          </Col>
-                        </Row>
-                      ))}
-                    </Space>
-                  )}
+                  <Row gutter={8}>
+                    <Col flex="1">
+                      <AntSelect
+                        allowClear
+                        placeholder="Colour"
+                        value={form.color || undefined}
+                        onChange={(v) => setForm((prev) => ({ ...prev, color: v ?? "" }))}
+                        style={{ width: "100%" }}
+                        options={PRODUCT_COLORS.map((c) => ({
+                          value: c,
+                          label: (
+                            <Space size={6}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  width: 12,
+                                  height: 12,
+                                  borderRadius: 3,
+                                  border: "1px solid #d9d9d9",
+                                  background: swatchColor(c),
+                                }}
+                              />
+                              {c}
+                            </Space>
+                          ),
+                        }))}
+                      />
+                    </Col>
+                    <Col flex="1">
+                      <AntSelect
+                        allowClear
+                        placeholder="Size"
+                        value={form.size || undefined}
+                        onChange={(v) => setForm((prev) => ({ ...prev, size: v ?? "" }))}
+                        style={{ width: "100%" }}
+                        options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
+                      />
+                    </Col>
+                  </Row>
                 </div>
 
                 <div className="p-2 rounded border bg-muted/40">
@@ -1694,7 +1514,14 @@ export function ProductManagement() {
                 >
                   <ImageIcon className="size-12 mx-auto mb-3 text-muted-foreground" />
                   <p className="text-muted-foreground">No images uploaded yet</p>
-                  <Button type="button" variant="link" onClick={() => imageInputRef.current?.click()}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      imageInputRef.current?.click();
+                    }}
+                  >
                     Click to upload
                   </Button>
                 </div>
@@ -1751,19 +1578,19 @@ export function ProductManagement() {
         <form onSubmit={handleSkuSubmit}>
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
             <Row gutter={12}>
-              <Col xs={24} sm={8}>
+              <Col xs={24} sm={12}>
                 <Text strong>
-                  Price ($) <span style={{ color: "#ff4d4f" }}>*</span>
+                  Price (₫) <span style={{ color: "#ff4d4f" }}>*</span>
                 </Text>
                 <InputNumber
                   min={0}
-                  step={0.01}
+                  step={1000}
                   value={skuForm.price}
                   onChange={(v) => setSkuForm({ ...skuForm, price: Number(v ?? 0) })}
                   style={{ width: "100%" }}
                 />
               </Col>
-              <Col xs={24} sm={8}>
+              <Col xs={24} sm={12}>
                 <Text strong>
                   Stock <span style={{ color: "#ff4d4f" }}>*</span>
                 </Text>
@@ -1775,52 +1602,52 @@ export function ProductManagement() {
                   style={{ width: "100%" }}
                 />
               </Col>
-              <Col xs={24} sm={8}>
-                <Text strong>SKU Code</Text>
-                <AntInput
-                  value={skuForm.sellerSku}
-                  onChange={(e) => setSkuForm({ ...skuForm, sellerSku: e.target.value })}
-                  placeholder="Auto-generated if empty"
-                />
-              </Col>
             </Row>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <Text strong>Variant Attributes</Text>
-                <AntButton size="small" type="dashed" icon={<PlusOutlined />} onClick={addSkuAttr}>
-                  Add
-                </AntButton>
-              </div>
-              {skuForm.variantAttrs.length === 0 ? (
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  Add key/value pairs like color=Red, size=XL.
-                </Text>
-              ) : (
-                <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                  {skuForm.variantAttrs.map((a, i) => (
-                    <Row key={i} gutter={8}>
-                      <Col flex="1">
-                        <AntInput
-                          placeholder="Key"
-                          value={a.key}
-                          onChange={(e) => setSkuAttr(i, { key: e.target.value })}
-                        />
-                      </Col>
-                      <Col flex="1">
-                        <AntInput
-                          placeholder="Value"
-                          value={a.value}
-                          onChange={(e) => setSkuAttr(i, { value: e.target.value })}
-                        />
-                      </Col>
-                      <Col flex="none">
-                        <AntButton danger icon={<DeleteOutlined />} onClick={() => removeSkuAttr(i)} />
-                      </Col>
-                    </Row>
-                  ))}
-                </Space>
-              )}
+              <Text strong>Variant</Text>
+              <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
+                Optional. Pick a colour and/or size for this SKU.
+              </Text>
+              <Row gutter={8}>
+                <Col flex="1">
+                  <AntSelect
+                    allowClear
+                    placeholder="Colour"
+                    value={skuForm.color || undefined}
+                    onChange={(v) => setSkuForm((prev) => ({ ...prev, color: v ?? "" }))}
+                    style={{ width: "100%" }}
+                    options={PRODUCT_COLORS.map((c) => ({
+                      value: c,
+                      label: (
+                        <Space size={6}>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              width: 12,
+                              height: 12,
+                              borderRadius: 3,
+                              border: "1px solid #d9d9d9",
+                              background: swatchColor(c),
+                            }}
+                          />
+                          {c}
+                        </Space>
+                      ),
+                    }))}
+                  />
+                </Col>
+                <Col flex="1">
+                  <AntSelect
+                    allowClear
+                    placeholder="Size"
+                    value={skuForm.size || undefined}
+                    onChange={(v) => setSkuForm((prev) => ({ ...prev, size: v ?? "" }))}
+                    style={{ width: "100%" }}
+                    options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
+                  />
+                </Col>
+              </Row>
             </div>
 
             <div>

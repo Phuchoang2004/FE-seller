@@ -20,6 +20,7 @@ import { Pagination, paginateData } from "../../ui/pagination";
 import { fetchSellerSkus } from "../../../lib/api/products";
 import { updateInventory, type InventoryUpdatePayload } from "../../../lib/api/inventories";
 import { type ProductSku } from "../../../lib/api/products";
+import { variantLabel } from "../../../lib/productOptions";
 import { toast } from "sonner";
 
 // ── Status helpers ────────────────────────────────────────────────────────────
@@ -41,40 +42,6 @@ const STATUS_LABEL: Record<StockStatus, string> = {
   in_stock:    "In Stock",
   low_stock:   "Low Stock",
   out_of_stock:"Out of Stock",
-};
-
-// Internal SKU attribute keys we don't want to show as variant chips
-const RESERVED_ATTR_KEYS = new Set([
-  "sellerSku", "SellerSku", "sellerSKU",
-  "parentSku", "ParentSku",
-  "sku", "Sku",
-]);
-
-/**
- * Parse a SKU's `variantAttributes` JSON string into a list of {key, value}
- * pairs to display alongside the product name. This makes two SKUs with the
- * same product name but different attributes distinguishable.
- *
- * Empty values are kept on purpose (e.g. malformed `{"Black":""}` from older
- * data still gets surfaced as "Black" rather than disappearing).
- */
-const parseVariantPairs = (raw?: string | null): { key: string; value: string }[] => {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return [];
-    return Object.entries(parsed)
-      .filter(([k, v]) => {
-        if (RESERVED_ATTR_KEYS.has(k)) return false;
-        if (typeof v === "object") return false;
-        // Drop entries where BOTH key and value are blank
-        const valStr = v == null ? "" : String(v);
-        return k.trim().length > 0 || valStr.length > 0;
-      })
-      .map(([k, v]) => ({ key: k, value: v == null ? "" : String(v) }));
-  } catch {
-    return [];
-  }
 };
 
 // ── Edit Dialog ───────────────────────────────────────────────────────────────
@@ -226,10 +193,7 @@ export function InventoryManagement() {
   const filteredItems = useMemo(() => {
     const q = searchTerm.toLowerCase();
     return allItems.filter((item) => {
-      const variantText = parseVariantPairs(item.variantAttributes)
-        .map((p) => `${p.key} ${p.value}`)
-        .join(" ")
-        .toLowerCase();
+      const variantText = variantLabel(item.color, item.size).toLowerCase();
       const matchesSearch =
         !q ||
         (item.productName ?? "").toLowerCase().includes(q) ||
@@ -459,34 +423,15 @@ export function InventoryManagement() {
                         <TableRow key={item.skuId}>
                           <TableCell>
                             <p className="font-medium text-sm">{item.productName}</p>
-                            {(() => {
-                              const pairs = parseVariantPairs(item.variantAttributes);
-                              // Always show a disambiguator. When variant attrs are missing
-                              // or empty, fall back to the SKU code so identical product
-                              // names still render distinct rows.
-                              if (pairs.length === 0) {
-                                return (
-                                  <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                                    {item.sku}
-                                  </p>
-                                );
-                              }
-                              return (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {pairs.map((p, i) => (
-                                    <span
-                                      key={`${p.key}-${i}`}
-                                      className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                                    >
-                                      {p.key && (
-                                        <span className="uppercase tracking-wide opacity-70">{p.key}:</span>
-                                      )}
-                                      <span className="text-foreground/80">{p.value || "—"}</span>
-                                    </span>
-                                  ))}
-                                </div>
-                              );
-                            })()}
+                            {(item.color || item.size) ? (
+                              <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground mt-1">
+                                {variantLabel(item.color, item.size)}
+                              </span>
+                            ) : (
+                              <p className="text-xs font-mono text-muted-foreground mt-0.5">
+                                {item.sku}
+                              </p>
+                            )}
                           </TableCell>
                           <TableCell className="font-mono text-xs text-muted-foreground">
                             {item.sku}
@@ -561,32 +506,12 @@ export function InventoryManagement() {
                         <TableRow key={item.skuId}>
                           <TableCell>
                             <p className="font-medium text-sm">{item.productName}</p>
-                            {(() => {
-                              const pairs = parseVariantPairs(item.variantAttributes);
-                              if (pairs.length === 0) {
-                                return (
-                                  <p className="text-xs font-mono text-muted-foreground">{item.sku}</p>
-                                );
-                              }
-                              return (
-                                <>
-                                  <div className="flex flex-wrap gap-1 mt-1">
-                                    {pairs.map((p, i) => (
-                                      <span
-                                        key={`${p.key}-${i}`}
-                                        className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                                      >
-                                        {p.key && (
-                                          <span className="uppercase tracking-wide opacity-70">{p.key}:</span>
-                                        )}
-                                        <span className="text-foreground/80">{p.value || "—"}</span>
-                                      </span>
-                                    ))}
-                                  </div>
-                                  <p className="text-xs font-mono text-muted-foreground mt-1">{item.sku}</p>
-                                </>
-                              );
-                            })()}
+                            {(item.color || item.size) && (
+                              <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground mt-1">
+                                {variantLabel(item.color, item.size)}
+                              </span>
+                            )}
+                            <p className="text-xs font-mono text-muted-foreground mt-1">{item.sku}</p>
                           </TableCell>
                           <TableCell className="text-right font-semibold">{item.stock}</TableCell>
                           <TableCell className="text-right">{reorderPoint}</TableCell>

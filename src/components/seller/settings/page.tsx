@@ -161,7 +161,7 @@ export function StoreSettings() {
             <CardHeader><CardTitle>Active Sessions</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="p-4 border rounded-lg"><div className="flex items-center justify-between"><div><p>Current Session</p><p className="text-sm text-muted-foreground">Chrome on MacOS</p><p className="text-sm text-muted-foreground">IP: 192.168.1.1</p></div><Badge>Active</Badge></div></div>
-              <Button variant="destructive">Sign Out All Other Sessions</Button>
+              <Button variant="destructive">Log out All Other Sessions</Button>
             </CardContent>
           </Card>
         </TabsContent>
