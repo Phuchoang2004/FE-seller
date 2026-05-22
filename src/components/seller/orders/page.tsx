@@ -8,6 +8,9 @@ import { Badge } from "../../ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../../ui/dialog";
+import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "../../ui/popover";
+import { Textarea } from "../../ui/textarea";
+import { Label } from "../../ui/label";
 import { Separator } from "../../ui/separator";
 import { Eye } from "lucide-react";
 import { toast } from "sonner";
@@ -76,9 +79,11 @@ function StatusActions({
 }) {
   const qc = useQueryClient();
   const allowed = ALLOWED_NEXT[currentStatus] ?? [];
+  const [cancelReason, setCancelReason] = useState("");
 
   const mutation = useMutation({
-    mutationFn: ({ status }: { status: SellerStatus }) => updateSellerOrderStatus(orderId, status),
+    mutationFn: ({ status, notes }: { status: SellerStatus; notes?: string }) =>
+      updateSellerOrderStatus(orderId, status, notes),
     onSuccess: (_data, vars) => {
       toast.success(`Order marked as ${vars.status}`);
       qc.invalidateQueries({ queryKey: ["seller-orders"] });
@@ -97,20 +102,79 @@ function StatusActions({
       {allowed.map((s) => {
         const cfg = STATUS_LABELS[s];
         const Icon = cfg.icon;
+        const isPending = mutation.isPending && mutation.variables?.status === s;
+        const iconEl = isPending ? (
+          <Loader2 className="size-3.5 mr-1 animate-spin" />
+        ) : (
+          <Icon className="size-3.5 mr-1" />
+        );
+
+        // Cancelling needs a reason — the backend requires it and the buyer is
+        // emailed the reason. Confirm via a popover instead of window.confirm.
+        if (s === "cancelled") {
+          return (
+            <Popover key={s}>
+              <PopoverTrigger asChild>
+                <Button size="sm" variant={cfg.variant} disabled={mutation.isPending}>
+                  {iconEl}
+                  {cfg.label}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 space-y-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Cancel this order?</p>
+                  <p className="text-xs text-muted-foreground">
+                    This cannot be undone. The buyer is notified by email with the
+                    reason you give below.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`cancel-reason-${orderId}`} className="text-xs">
+                    Reason for cancelling <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    id={`cancel-reason-${orderId}`}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="e.g. Out of stock, unable to fulfil this order…"
+                    rows={3}
+                    maxLength={500}
+                    className="text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <PopoverClose asChild>
+                    <Button variant="outline" size="sm">
+                      Keep order
+                    </Button>
+                  </PopoverClose>
+                  <PopoverClose asChild>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={!cancelReason.trim()}
+                      onClick={() =>
+                        mutation.mutate({ status: "cancelled", notes: cancelReason.trim() })
+                      }
+                    >
+                      Cancel order
+                    </Button>
+                  </PopoverClose>
+                </div>
+              </PopoverContent>
+            </Popover>
+          );
+        }
+
         return (
           <Button
             key={s}
             size="sm"
             variant={cfg.variant}
             disabled={mutation.isPending}
-            onClick={() => {
-              if (s === "cancelled" && !window.confirm("Cancel this order? This cannot be undone.")) return;
-              mutation.mutate({ status: s });
-            }}
+            onClick={() => mutation.mutate({ status: s })}
           >
-            {mutation.isPending && mutation.variables?.status === s
-              ? <Loader2 className="size-3.5 mr-1 animate-spin" />
-              : <Icon className="size-3.5 mr-1" />}
+            {iconEl}
             {cfg.label}
           </Button>
         );
@@ -130,6 +194,28 @@ const STATUS_COLORS: Record<string, string> = {
   delivered: "bg-green-500/10 text-green-700 dark:text-green-400",
   cancelled: "bg-red-500/10 text-red-700 dark:text-red-400",
 };
+
+// Payment status pill — Paid = green, Unpaid = yellow. Inline padding so the
+// text always has side space (like the order status badge).
+const PAYMENT_PILL: Record<string, { label: string; bg: string; fg: string }> = {
+  pending: { label: "Unpaid", bg: "#fef9c3", fg: "#a16207" },
+  processing: { label: "Processing", bg: "#dbeafe", fg: "#1d4ed8" },
+  completed: { label: "Paid", bg: "#dcfce7", fg: "#15803d" },
+  failed: { label: "Payment Failed", bg: "#fee2e2", fg: "#b91c1c" },
+  refunded: { label: "Refunded", bg: "#f3e8ff", fg: "#7e22ce" },
+};
+
+function PaymentPill({ status }: { status: string }) {
+  const cfg = PAYMENT_PILL[status] ?? { label: status, bg: "#e5e7eb", fg: "#4b5563" };
+  return (
+    <span
+      className="inline-flex items-center rounded-md text-xs font-medium"
+      style={{ padding: "0.25rem 0.625rem", backgroundColor: cfg.bg, color: cfg.fg }}
+    >
+      {cfg.label}
+    </span>
+  );
+}
 
 function OrderDetailDialog({ orderId }: { orderId: number }) {
   const { data: order, isLoading } = useQuery<OrderDto>({
@@ -151,7 +237,13 @@ function OrderDetailDialog({ orderId }: { orderId: number }) {
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div><p className="text-muted-foreground">Date</p><p>{new Date(order.createdAt).toLocaleDateString()}</p></div>
-              <div><p className="text-muted-foreground">Status</p><Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge></div>
+              <div>
+                <p className="text-muted-foreground">Status</p>
+                <div className="flex flex-col items-start gap-1">
+                  <Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge>
+                  <PaymentPill status={order.paymentStatus} />
+                </div>
+              </div>
               <div><p className="text-muted-foreground">Total</p><p className="font-medium">{fmtVND(order.totalAmount)}</p></div>
             </div>
           </div>
@@ -176,6 +268,7 @@ function OrderDetailDialog({ orderId }: { orderId: number }) {
           <div className="text-sm space-y-1">
             <div className="flex justify-between text-muted-foreground"><span>Subtotal</span><span>{fmtVND(order.subtotal)}</span></div>
             <div className="flex justify-between text-muted-foreground"><span>Shipping</span><span>{fmtVND(order.shippingFee)}</span></div>
+            <div className="flex justify-between text-muted-foreground"><span>Tax</span><span>{fmtVND(order.taxAmount)}</span></div>
             {order.couponDiscount > 0 && <div className="flex justify-between text-green-600"><span>Discount</span><span>-{fmtVND(order.couponDiscount)}</span></div>}
             <div className="flex justify-between font-medium pt-1"><span>Total</span><span className="text-primary">{fmtVND(order.totalAmount)}</span></div>
           </div>
@@ -288,19 +381,21 @@ export function OrderManagement() {
                   <TableHead>Items</TableHead>
                   <TableHead>Total</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Payment</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filtered.length === 0 ? (
-                  <TableRow><TableCell colSpan={6} className="text-center py-10 text-muted-foreground">No orders found.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground">No orders found.</TableCell></TableRow>
                 ) : filtered.map((order) => (
                   <TableRow key={order.orderId}>
                     <TableCell className="font-mono text-sm">{order.orderNumber}</TableCell>
                     <TableCell>{order.totalItems}</TableCell>
                     <TableCell className="font-medium">{fmtVND(order.totalAmount)}</TableCell>
                     <TableCell><Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge></TableCell>
+                    <TableCell><PaymentPill status={order.paymentStatus} /></TableCell>
                     <TableCell className="text-muted-foreground text-sm">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
                     <TableCell>
                       <Dialog>
@@ -317,10 +412,24 @@ export function OrderManagement() {
               </TableBody>
             </Table>
           </div>
-          {totalPages > 1 && (
-            <div className="flex justify-center items-center gap-2 mt-4">
+          {orders.length > 0 && (
+            <div className="flex justify-center items-center gap-2 mt-4 text-sm text-muted-foreground">
               <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-              <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
+              <span>Page</span>
+              <Input
+                type="number"
+                min={1}
+                max={Math.max(totalPages, 1)}
+                key={page}
+                defaultValue={page}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  const v = Math.trunc(Number((e.target as HTMLInputElement).value));
+                  if (Number.isFinite(v) && v >= 1) setPage(Math.min(v, Math.max(totalPages, 1)));
+                }}
+                className="h-8 w-16 text-center"
+              />
+              <span>of {Math.max(totalPages, 1)} · {totalCount} order{totalCount === 1 ? "" : "s"}</span>
               <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
             </div>
           )}

@@ -17,6 +17,7 @@ export type OrderDto = {
   orderNumber: string;
   userId: number;
   status: string;
+  paymentStatus: string;
   subtotal: number;
   shippingFee: number;
   taxAmount: number;
@@ -34,6 +35,7 @@ export type OrderSummaryDto = {
   orderId: number;
   orderNumber: string;
   status: string;
+  paymentStatus: string;
   totalAmount: number;
   totalItems: number;
   currency: string;

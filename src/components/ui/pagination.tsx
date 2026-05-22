@@ -42,7 +42,7 @@ export function Pagination({
         showSizeChanger={showSizeChanger}
         showTotal={showTotal ? (total, range) => `${range[0]}-${range[1]} of ${total} items` : undefined}
         pageSizeOptions={pageSizeOptions}
-        showQuickJumper={total > 100}
+        showQuickJumper
       />
     </div>
   );

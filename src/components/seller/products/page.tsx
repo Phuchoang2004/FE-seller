@@ -1240,6 +1240,7 @@ export function ProductManagement() {
                 ? filteredProducts.length
                 : totalCount,
             showSizeChanger: true,
+            showQuickJumper: true,
             showTotal: (total) => `Total ${total} products`,
             pageSizeOptions: [10, 20, 50, 100],
           }}

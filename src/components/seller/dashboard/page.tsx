@@ -12,12 +12,8 @@ import { getSellerDashboard } from "../../../lib/api/statistics";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const fmtCurrency = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M ₫`
-    : n >= 1_000
-    ? `${(n / 1_000).toFixed(1)}K ₫`
-    : `${n.toLocaleString()} ₫`;
+// Show full amounts with thousands separators — no M/K abbreviations.
+const fmtCurrency = (n: number) => `${Math.round(n).toLocaleString("vi-VN")} ₫`;
 
 function GrowthBadge({ pct }: { pct: number | null }) {
   if (pct === null) return <span className="text-xs text-muted-foreground">No prior data</span>;
@@ -155,7 +151,7 @@ export function SellerDashboard() {
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
                 <YAxis
                   tick={{ fontSize: 11 }}
-                  tickFormatter={(v) => v >= 1_000_000 ? `${(v / 1_000_000).toFixed(0)}M` : `${(v / 1_000).toFixed(0)}K`}
+                  tickFormatter={(v) => Math.round(v).toLocaleString("vi-VN")}
                 />
                 <Tooltip formatter={(v: number) => [fmtCurrency(v), "Revenue"]} />
                 <Area

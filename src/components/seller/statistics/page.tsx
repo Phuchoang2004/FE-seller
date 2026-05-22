@@ -19,19 +19,10 @@ import { getSellerDashboard } from "../../../lib/api/statistics";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const fmtCurrency = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(2)}M ₫`
-    : n >= 1_000
-    ? `${(n / 1_000).toFixed(1)}K ₫`
-    : `${n.toLocaleString()} ₫`;
+// Show full amounts with thousands separators — no M/K abbreviations.
+const fmtCurrency = (n: number) => `${Math.round(n).toLocaleString("vi-VN")} ₫`;
 
-const fmtCurrencyShort = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M`
-    : n >= 1_000
-    ? `${(n / 1_000).toFixed(0)}K`
-    : `${n}`;
+const fmtCurrencyShort = (n: number) => Math.round(n).toLocaleString("vi-VN");
 
 const PERIOD_OPTIONS = [
   { label: "7 days", value: 7 },
