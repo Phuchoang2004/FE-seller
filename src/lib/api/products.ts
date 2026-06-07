@@ -513,24 +513,37 @@ export const upsertSellerDefaultSku = async (
   productId: number,
   payload: ProductSkuCreatePayload
 ): Promise<ProductSku> => {
-  const existingSkus = await fetchProductSkusByProductId(productId);
-  const defaultSku = existingSkus.find((s) => s.isDefault) ?? existingSkus[0];
-  if (defaultSku?.skuId) {
-    const updatePayload: ProductSkuUpdatePayload = {
-      color: payload.color ?? null,
-      size: payload.size ?? null,
-      price: payload.price,
-      costPrice: payload.costPrice,
-      compareAtPrice: payload.compareAtPrice,
-      stock: payload.stock,
-      isDefault: true,
-      weightKg: payload.weightKg,
-      dimensionsCm: payload.dimensionsCm,
-      imageUrl: payload.imageUrl,
-      images: payload.images,
-    };
-    return updateSellerProductSku(defaultSku.skuId, updatePayload);
+  const updatePayload: ProductSkuUpdatePayload = {
+    color: payload.color ?? null,
+    size: payload.size ?? null,
+    price: payload.price,
+    costPrice: payload.costPrice,
+    compareAtPrice: payload.compareAtPrice,
+    stock: payload.stock,
+    isDefault: true,
+    weightKg: payload.weightKg,
+    dimensionsCm: payload.dimensionsCm,
+    imageUrl: payload.imageUrl,
+    images: payload.images,
+  };
+
+  let defaultSkuId: number | undefined;
+  try {
+    const detail = await fetchProductById(productId);
+    defaultSkuId = detail.skus?.find((s) => s.isDefault)?.skuId ?? detail.skus?.[0]?.skuId;
+  } catch {
+    // fall back to the paginated SKU list
   }
+
+  if (!defaultSkuId) {
+    const existingSkus = await fetchProductSkusByProductId(productId);
+    defaultSkuId = existingSkus.find((s) => s.isDefault)?.skuId ?? existingSkus[0]?.skuId;
+  }
+
+  if (defaultSkuId) {
+    return updateSellerProductSku(defaultSkuId, updatePayload);
+  }
+
   return createSellerProductSku(productId, payload);
 };
 

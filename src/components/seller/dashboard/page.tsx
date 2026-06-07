@@ -108,17 +108,11 @@ export function SellerDashboard() {
             <Package className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{products.total}</div>
+            <div className="text-2xl font-bold tabular-nums">{products.total}</div>
             <p className="text-xs text-muted-foreground mt-1">Active: {products.active}</p>
-            {products.lowStock > 0 && (
-              <p className="text-xs text-yellow-600 mt-0.5 flex items-center gap-1">
-                <AlertTriangle className="size-3" />
-                {products.lowStock} low stock
-              </p>
-            )}
-            {products.outOfStock > 0 && (
-              <p className="text-xs text-red-500 mt-0.5">{products.outOfStock} out of stock</p>
-            )}
+            <p className="text-xs text-muted-foreground mt-1">
+              Low stock: {products.lowStock} · Out of stock: {products.outOfStock}
+            </p>
           </CardContent>
         </Card>
 
@@ -192,10 +186,16 @@ export function SellerDashboard() {
           </CardHeader>
           <CardContent>
             {topProducts.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-8 text-center">No sales data yet.</p>
+              <div className="rounded-lg border bg-muted/50 px-4 py-8 text-center">
+                <Package className="size-7 mx-auto mb-2 text-muted-foreground/40" />
+                <p className="text-sm font-medium">No sales data yet</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Top performers will show here once products sell.
+                </p>
+              </div>
             ) : (
               <div className="space-y-3">
-                {topProducts.slice(0, 8).map((product, i) => (
+                {topProducts.slice(0, 5).map((product, i) => (
                   <div key={product.productId} className="flex items-center gap-3">
                     <span className="text-sm text-muted-foreground w-5 text-right shrink-0">{i + 1}</span>
                     {product.thumbnailUrl && (
@@ -221,58 +221,95 @@ export function SellerDashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Order Status Breakdown</CardTitle>
-            <CardDescription>Current distribution of all your orders</CardDescription>
+            <CardDescription>Order status breakdown for the last 30 days</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {[
-                { label: "Pending / Confirmed", count: orders.pending, color: "bg-yellow-500" },
-                { label: "Processing", count: orders.processing, color: "bg-blue-500" },
-                { label: "Shipped", count: orders.shipped, color: "bg-purple-500" },
-                { label: "Delivered", count: orders.delivered, color: "bg-green-500" },
-                { label: "Cancelled / Failed", count: orders.cancelled, color: "bg-red-500" },
-              ].map(({ label, count, color }) => {
-                const pct = orders.total > 0 ? (count / orders.total) * 100 : 0;
-                return (
-                  <div key={label}>
-                    <div className="flex justify-between text-sm mb-1">
-                      <span>{label}</span>
-                      <span className="text-muted-foreground">
-                        {count} ({pct.toFixed(0)}%)
-                      </span>
+            {orders.total === 0 ? (
+              <div className="rounded-lg border bg-muted/50 px-4 py-6 text-center">
+                <ShoppingCart className="size-7 mx-auto mb-2 text-muted-foreground/40" />
+                <p className="text-sm font-medium">No orders yet</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Status breakdown will appear once you receive orders.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {[
+                  { label: "Pending / Confirmed", count: orders.pending, color: "bg-yellow-500" },
+                  { label: "Processing", count: orders.processing, color: "bg-blue-500" },
+                  { label: "Shipped", count: orders.shipped, color: "bg-purple-500" },
+                  { label: "Delivered", count: orders.delivered, color: "bg-green-500" },
+                  { label: "Cancelled / Failed", count: orders.cancelled, color: "bg-red-500" },
+                ].map(({ label, count, color }) => {
+                  const pct = (count / orders.total) * 100;
+                  return (
+                    <div key={label}>
+                      <div className="grid grid-cols-[1fr_auto] gap-x-3 text-sm mb-1">
+                        <span>{label}</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {count} ({pct.toFixed(0)}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                        <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+                      </div>
                     </div>
-                    <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* ── Inventory Alerts ───────────────────────────────────────────────── */}
-      {(products.outOfStock + products.lowStock) > 0 && (
-        <Card className="border-yellow-500/30 bg-yellow-500/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400">
-              <AlertTriangle className="size-5" />
-              Inventory Alerts
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            {products.outOfStock > 0 && (
-              <Badge variant="destructive">{products.outOfStock} Out of Stock</Badge>
-            )}
-            {products.lowStock > 0 && (
-              <Badge className="bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border-yellow-500/30">
-                {products.lowStock} Low Stock
-              </Badge>
-            )}
-          </CardContent>
-        </Card>
-      )}
+      {/* ── Inventory Status ─────────────────────────────────────────────── */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Inventory Status</CardTitle>
+          <CardDescription>Stock health across your product catalogue</CardDescription>
+        </CardHeader>
+        <CardContent className="pt-0">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border bg-muted/20 p-4">
+              <p className="text-xs text-muted-foreground">Total products</p>
+              <p className="text-2xl font-bold tabular-nums mt-1">{products.total}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-4">
+              <p className="text-xs text-muted-foreground">Active &amp; listed</p>
+              <p className="text-2xl font-bold tabular-nums mt-1 text-green-600 dark:text-green-400">
+                {products.active}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-4">
+              <p className="text-xs text-yellow-600 dark:text-yellow-400">Low stock</p>
+              <p className="text-2xl font-bold tabular-nums mt-1 text-yellow-600 dark:text-yellow-400">
+                {products.lowStock}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-4">
+              <p className="text-xs text-red-500">Out of stock</p>
+              <p className="text-2xl font-bold tabular-nums mt-1 text-red-500">{products.outOfStock}</p>
+            </div>
+          </div>
+
+          {(products.outOfStock > 0 || products.lowStock > 0) && (
+            <div className="mt-4 rounded-lg border bg-muted/50">
+              <div className="flex flex-wrap items-center gap-2 p-4">
+                <AlertTriangle className="size-4 text-yellow-600 shrink-0 dark:text-yellow-400" />
+                <span className="text-sm text-muted-foreground">Needs attention:</span>
+                {products.outOfStock > 0 && (
+                  <Badge variant="destructive">{products.outOfStock} out of stock</Badge>
+                )}
+                {products.lowStock > 0 && (
+                  <Badge className="bg-yellow-500/10 text-yellow-700 dark:text-yellow-400">
+                    {products.lowStock} low stock
+                  </Badge>
+                )}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -44,7 +44,6 @@ import {
   deleteSellerProduct,
   restoreSellerProduct,
   fetchSellerProducts,
-  fetchAllSellerProducts,
   createSellerProduct,
   createSellerProductSku,
   updateSellerProduct,
@@ -59,6 +58,7 @@ import {
   fetchCategories,
 } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
+import { PortalStatusTag, stockStatusKey } from "../../shared/components/portal-status";
 import { Badge } from "../../ui/badge";
 import { PRODUCT_COLORS, PRODUCT_SIZES, swatchColor, variantLabel } from "../../../lib/productOptions";
 import type { ColumnsType, TablePaginationConfig } from "antd/es/table";
@@ -68,9 +68,16 @@ const { Title, Text } = Typography;
 const fmtVND = (n: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Math.round(n));
 
-const normalizeSkuToken = (value?: string) => {
-  const raw = (value || "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-  return raw || "SKU";
+const validateVariantAttributes = (color: string, size: string): boolean => {
+  if (!color.trim()) {
+    toast.error("Please select a colour");
+    return false;
+  }
+  if (!size.trim()) {
+    toast.error("Please select a size");
+    return false;
+  }
+  return true;
 };
 
 interface ImageDraft {
@@ -148,14 +155,21 @@ export function ProductManagement() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [searchText, setSearchText] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<number | undefined>(undefined);
+  const [subCategoryFilter, setSubCategoryFilter] = useState<number | undefined>(undefined);
   const [stockFilter, setStockFilter] = useState<string | undefined>(undefined);
   const [productStatusFilter, setProductStatusFilter] = useState<"all" | "active">("all");
   const [expandedKeys, setExpandedKeys] = useState<readonly number[]>([]);
 
+  const hasClientFilters = Boolean(
+    searchText.trim() || subCategoryFilter || stockFilter || productStatusFilter !== "all",
+  );
+
   const { data: productsData, isLoading, error, refetch } = useQuery({
-    queryKey: ["seller-products", currentPage, pageSize],
-    queryFn: () => fetchSellerProducts({ pageNumber: currentPage, pageSize }),
+    queryKey: ["seller-products", hasClientFilters ? "all" : currentPage, hasClientFilters ? 1000 : pageSize],
+    queryFn: () =>
+      hasClientFilters
+        ? fetchSellerProducts({ pageNumber: 1, pageSize: 1000 })
+        : fetchSellerProducts({ pageNumber: currentPage, pageSize }),
     retry: false,
   });
 
@@ -165,11 +179,6 @@ export function ProductManagement() {
   const { data: categories = [] } = useQuery({
     queryKey: ["categories"],
     queryFn: fetchCategories,
-  });
-
-  const { data: allProducts = [] } = useQuery({
-    queryKey: ["seller-all-products"],
-    queryFn: fetchAllSellerProducts,
   });
 
   // ---- Category helpers ----
@@ -183,6 +192,18 @@ export function ProductManagement() {
     [mainCategories],
   );
 
+  const fashionCategory = useMemo(
+    () => categories.find((c) => c.slug === "fashion" || c.categoryName === "Fashion"),
+    [categories],
+  );
+
+  const fashionSubCategoryOptions = useMemo(() => {
+    if (!fashionCategory) return [];
+    return categories
+      .filter((c) => c.parentCategoryId === fashionCategory.categoryId)
+      .map((c) => ({ value: c.categoryId, label: c.categoryName }));
+  }, [categories, fashionCategory]);
+
   const filteredSubCategoryOptions = useMemo(() => {
     if (form.mainCategoryIds.length === 0) return [];
     return categories
@@ -194,19 +215,37 @@ export function ProductManagement() {
       }));
   }, [categories, form.mainCategoryIds]);
 
-  const resolveMainCategoryIdForProduct = (product: { categoryId?: number; categoryIds?: number[]; categoryName?: string }) => {
-    const ids = product.categoryIds ?? (product.categoryId ? [product.categoryId] : []);
-    for (const id of ids) {
-      const cat = categories.find((c) => c.categoryId === id);
-      if (!cat) continue;
-      if (!cat.parentCategoryId) return cat.categoryId;
-      return cat.parentCategoryId;
+  const collectProductCategoryIds = (
+    product: { categoryId?: number; categoryIds?: number[]; categoryNames?: string[]; primaryCategoryName?: string; categoryName?: string },
+  ): number[] => {
+    const ids = new Set<number>();
+
+    for (const rawId of product.categoryIds ?? []) {
+      const id = Number(rawId);
+      if (Number.isFinite(id) && id > 0) ids.add(id);
     }
-    if (product.categoryName) {
-      const byName = categories.find((c) => c.categoryName === product.categoryName);
-      if (byName) return byName.parentCategoryId ?? byName.categoryId;
+
+    const singleId = Number(product.categoryId);
+    if (Number.isFinite(singleId) && singleId > 0) ids.add(singleId);
+
+    for (const name of [
+      ...(product.categoryNames ?? []),
+      product.primaryCategoryName,
+      product.categoryName,
+    ].filter(Boolean) as string[]) {
+      const cat = categories.find((c) => c.categoryName.toLowerCase() === name.toLowerCase());
+      if (cat) ids.add(cat.categoryId);
     }
-    return undefined;
+
+    return [...ids];
+  };
+
+  const productMatchesSubCategory = (
+    product: { categoryId?: number; categoryIds?: number[]; categoryNames?: string[]; primaryCategoryName?: string; categoryName?: string },
+    subCategoryId: number,
+  ) => {
+    const targetId = Number(subCategoryId);
+    return collectProductCategoryIds(product).some((id) => id === targetId);
   };
 
   // ---- Filtering ----
@@ -216,8 +255,9 @@ export function ProductManagement() {
         ? product.name.toLowerCase().includes(searchText.toLowerCase()) ||
           product.sku?.toLowerCase().includes(searchText.toLowerCase())
         : true;
-      const productMainCategoryId = resolveMainCategoryIdForProduct(product);
-      const matchesCategory = categoryFilter ? productMainCategoryId === categoryFilter : true;
+      const matchesSubCategory = subCategoryFilter
+        ? productMatchesSubCategory(product, subCategoryFilter)
+        : true;
       const matchesStock =
         stockFilter === "in-stock"
           ? product.stock > 10
@@ -227,23 +267,17 @@ export function ProductManagement() {
           ? product.stock === 0
           : true;
       const matchesStatus = productStatusFilter === "active" ? !product.isSuspended : true;
-      return matchesSearch && matchesCategory && matchesStock && matchesStatus;
+      return matchesSearch && matchesSubCategory && matchesStock && matchesStatus;
     });
-  }, [products, searchText, categoryFilter, stockFilter, productStatusFilter, categories]);
+  }, [products, searchText, subCategoryFilter, stockFilter, productStatusFilter, categories]);
 
-  const selectedParent = useMemo(() => {
-    if (!form.parentSkuId) return null;
-    return allProducts.find((p) => p.id === form.parentSkuId);
-  }, [form.parentSkuId, allProducts]);
+  const tableProducts = useMemo(() => {
+    if (!hasClientFilters) return filteredProducts;
+    const start = (currentPage - 1) * pageSize;
+    return filteredProducts.slice(start, start + pageSize);
+  }, [filteredProducts, hasClientFilters, currentPage, pageSize]);
 
   const isVariant = form.parentSkuId !== null;
-
-  const skuPreview = useMemo(() => {
-    if (isVariant && selectedParent?.sku) {
-      return `${normalizeSkuToken(selectedParent.sku)}-AUTO`;
-    }
-    return `${normalizeSkuToken(form.name)}-AUTO`;
-  }, [form.name, isVariant, selectedParent]);
 
   // ---- Handlers ----
   const handleTableChange = (pagination: TablePaginationConfig) => {
@@ -253,7 +287,7 @@ export function ProductManagement() {
 
   const handleReset = () => {
     setSearchText("");
-    setCategoryFilter(undefined);
+    setSubCategoryFilter(undefined);
     setStockFilter(undefined);
     setProductStatusFilter("all");
     setCurrentPage(1);
@@ -463,6 +497,9 @@ export function ProductManagement() {
     }
     if (!isCreatingVariant && form.mainCategoryIds.length === 0) {
       toast.error("Please select at least one main category");
+      return;
+    }
+    if (!validateVariantAttributes(form.color, form.size)) {
       return;
     }
 
@@ -717,6 +754,9 @@ export function ProductManagement() {
   const handleSkuSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!skuTargetProductId) return;
+    if (!validateVariantAttributes(skuForm.color, skuForm.size)) {
+      return;
+    }
 
     const uploaded: { id?: number; imageUrl: string; isPrimary: boolean; displayOrder: number; altText: string }[] = [];
     if (skuForm.images.length > 0) {
@@ -903,7 +943,7 @@ export function ProductManagement() {
               key: "stock",
               width: 90,
               render: (s: number) => (
-                <Tag color={s > 10 ? "green" : s > 0 ? "orange" : "red"}>{s}</Tag>
+                <PortalStatusTag status={stockStatusKey(s)} label={String(s)} />
               ),
             },
             {
@@ -956,17 +996,6 @@ export function ProductManagement() {
   };
 
   // ---- Table columns ----
-  const getCategoryName = (categoryId: number) => {
-    const category = categories.find((c) => c.categoryId === categoryId);
-    return category?.categoryName || `Category ${categoryId}`;
-  };
-
-  const getMainCategoryLabel = (product: { categoryId?: number; categoryIds?: number[]; categoryName?: string }) => {
-    const mainId = resolveMainCategoryIdForProduct(product);
-    if (mainId) return getCategoryName(mainId);
-    return "Uncategorized";
-  };
-
   const columns: ColumnsType<(typeof products)[0]> = [
     {
       title: "Image",
@@ -1023,23 +1052,17 @@ export function ProductManagement() {
       ),
     },
     {
-      title: "Category",
-      key: "category",
-      width: 130,
-      render: (_, record) => <Tag>{getMainCategoryLabel(record)}</Tag>,
-    },
-    {
       title: "Status",
       key: "status",
       width: 130,
       render: (_, record) => {
-        if (record.isSuspended) return <Tag color="red">Suspended</Tag>;
+        if (record.isSuspended) return <PortalStatusTag status="suspended" />;
         const s = (record.status ?? "active").toLowerCase();
-        if (s === "active")   return <Tag color="green">Approved</Tag>;
-        if (s === "inactive") return <Tag color="orange">Pending Review</Tag>;
-        if (s === "draft")    return <Tag color="gold">Draft</Tag>;
-        if (s === "archived") return <Tag>Archived</Tag>;
-        return <Tag>{s}</Tag>;
+        if (s === "active") return <PortalStatusTag status="approved" label="Approved" />;
+        if (s === "inactive") return <PortalStatusTag status="pending review" label="Pending Review" />;
+        if (s === "draft") return <PortalStatusTag status="draft" />;
+        if (s === "archived") return <PortalStatusTag status="archived" />;
+        return <PortalStatusTag status={s} />;
       },
     },
     {
@@ -1056,7 +1079,7 @@ export function ProductManagement() {
       key: "stock",
       width: 100,
       render: (stock: number) => (
-        <Tag color={stock > 10 ? "green" : stock > 0 ? "orange" : "red"}>{stock} units</Tag>
+        <PortalStatusTag status={stockStatusKey(stock)} label={`${stock} units`} />
       ),
       sorter: (a, b) => a.stock - b.stock,
     },
@@ -1167,15 +1190,15 @@ export function ProductManagement() {
           </Col>
           <Col flex="180px">
             <AntSelect
-              placeholder="Category"
+              placeholder="Subcategory"
               allowClear
               style={{ width: "100%" }}
-              value={categoryFilter}
+              value={subCategoryFilter}
               onChange={(v) => {
-                setCategoryFilter(v);
+                setSubCategoryFilter(v);
                 setCurrentPage(1);
               }}
-              options={mainCategoryOptions}
+              options={fashionSubCategoryOptions}
             />
           </Col>
           <Col flex="170px">
@@ -1222,7 +1245,7 @@ export function ProductManagement() {
 
         <Table
           columns={columns}
-          dataSource={filteredProducts}
+          dataSource={tableProducts}
           rowKey="id"
           loading={isLoading}
           rowClassName={(record) => (record.isSuspended ? "opacity-40" : "")}
@@ -1235,10 +1258,7 @@ export function ProductManagement() {
           pagination={{
             current: currentPage,
             pageSize: pageSize,
-            total:
-              searchText || categoryFilter || stockFilter || productStatusFilter !== "all"
-                ? filteredProducts.length
-                : totalCount,
+            total: hasClientFilters ? filteredProducts.length : totalCount,
             showSizeChanger: true,
             showQuickJumper: true,
             showTotal: (total) => `Total ${total} products`,
@@ -1365,7 +1385,7 @@ export function ProductManagement() {
                 </Row>
 
                 <Row gutter={12}>
-                  <Col xs={12} sm={8}>
+                  <Col xs={24} sm={6}>
                     <Text strong>
                       Price (₫) <span style={{ color: "#ff4d4f" }}>*</span>
                     </Text>
@@ -1377,7 +1397,7 @@ export function ProductManagement() {
                       style={{ width: "100%" }}
                     />
                   </Col>
-                  <Col xs={12} sm={8}>
+                  <Col xs={24} sm={6}>
                     <Text strong>
                       Stock <span style={{ color: "#ff4d4f" }}>*</span>
                     </Text>
@@ -1389,70 +1409,48 @@ export function ProductManagement() {
                       style={{ width: "100%" }}
                     />
                   </Col>
-                </Row>
-
-                <Divider style={{ margin: "8px 0" }} orientation="left" orientationMargin={0}>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    <BranchesOutlined /> SKU / Variant
-                  </Text>
-                </Divider>
-
-                <div>
-                  <Text strong>Variant</Text>
-                  <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
-                    Optional. Pick a colour and/or size for this SKU.
-                  </Text>
-                  <Row gutter={8}>
-                    <Col flex="1">
-                      <AntSelect
-                        allowClear
-                        placeholder="Colour"
-                        value={form.color || undefined}
-                        onChange={(v) => setForm((prev) => ({ ...prev, color: v ?? "" }))}
-                        style={{ width: "100%" }}
-                        options={PRODUCT_COLORS.map((c) => ({
-                          value: c,
-                          label: (
-                            <Space size={6}>
-                              <span
-                                style={{
-                                  display: "inline-block",
-                                  width: 12,
-                                  height: 12,
-                                  borderRadius: 3,
-                                  border: "1px solid #d9d9d9",
-                                  background: swatchColor(c),
-                                }}
-                              />
-                              {c}
-                            </Space>
-                          ),
-                        }))}
-                      />
-                    </Col>
-                    <Col flex="1">
-                      <AntSelect
-                        allowClear
-                        placeholder="Size"
-                        value={form.size || undefined}
-                        onChange={(v) => setForm((prev) => ({ ...prev, size: v ?? "" }))}
-                        style={{ width: "100%" }}
-                        options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
-                      />
-                    </Col>
-                  </Row>
-                </div>
-
-                <div className="p-2 rounded border bg-muted/40">
-                  <div className="flex items-center justify-between">
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      SKU preview (auto):
+                  <Col xs={24} sm={6}>
+                    <Text strong>
+                      Colour <span style={{ color: "#ff4d4f" }}>*</span>
                     </Text>
-                    <code style={{ fontSize: 12 }} className="font-mono font-semibold px-2 py-0.5 rounded border bg-background">
-                      {skuPreview}
-                    </code>
-                  </div>
-                </div>
+                    <AntSelect
+                      placeholder="Select colour"
+                      value={form.color || undefined}
+                      onChange={(v) => setForm((prev) => ({ ...prev, color: v ?? "" }))}
+                      style={{ width: "100%" }}
+                      options={PRODUCT_COLORS.map((c) => ({
+                        value: c,
+                        label: (
+                          <Space size={6}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                width: 12,
+                                height: 12,
+                                borderRadius: 3,
+                                border: "1px solid #d9d9d9",
+                                background: swatchColor(c),
+                              }}
+                            />
+                            {c}
+                          </Space>
+                        ),
+                      }))}
+                    />
+                  </Col>
+                  <Col xs={24} sm={6}>
+                    <Text strong>
+                      Size <span style={{ color: "#ff4d4f" }}>*</span>
+                    </Text>
+                    <AntSelect
+                      placeholder="Select size"
+                      value={form.size || undefined}
+                      onChange={(v) => setForm((prev) => ({ ...prev, size: v ?? "" }))}
+                      style={{ width: "100%" }}
+                      options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
+                    />
+                  </Col>
+                </Row>
 
                 <div className="p-2 bg-muted rounded">
                   <Text type="secondary" style={{ fontSize: 12 }}>
@@ -1603,7 +1601,7 @@ export function ProductManagement() {
         <form onSubmit={handleSkuSubmit}>
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
             <Row gutter={12}>
-              <Col xs={24} sm={12}>
+              <Col xs={24} sm={6}>
                 <Text strong>
                   Price (₫) <span style={{ color: "#ff4d4f" }}>*</span>
                 </Text>
@@ -1615,7 +1613,7 @@ export function ProductManagement() {
                   style={{ width: "100%" }}
                 />
               </Col>
-              <Col xs={24} sm={12}>
+              <Col xs={24} sm={6}>
                 <Text strong>
                   Stock <span style={{ color: "#ff4d4f" }}>*</span>
                 </Text>
@@ -1627,56 +1625,51 @@ export function ProductManagement() {
                   style={{ width: "100%" }}
                 />
               </Col>
+              <Col xs={24} sm={6}>
+                <Text strong>
+                  Colour <span style={{ color: "#ff4d4f" }}>*</span>
+                </Text>
+                <AntSelect
+                  placeholder="Select colour"
+                  value={skuForm.color || undefined}
+                  onChange={(v) => setSkuForm((prev) => ({ ...prev, color: v ?? "" }))}
+                  style={{ width: "100%" }}
+                  options={PRODUCT_COLORS.map((c) => ({
+                    value: c,
+                    label: (
+                      <Space size={6}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            width: 12,
+                            height: 12,
+                            borderRadius: 3,
+                            border: "1px solid #d9d9d9",
+                            background: swatchColor(c),
+                          }}
+                        />
+                        {c}
+                      </Space>
+                    ),
+                  }))}
+                />
+              </Col>
+              <Col xs={24} sm={6}>
+                <Text strong>
+                  Size <span style={{ color: "#ff4d4f" }}>*</span>
+                </Text>
+                <AntSelect
+                  placeholder="Select size"
+                  value={skuForm.size || undefined}
+                  onChange={(v) => setSkuForm((prev) => ({ ...prev, size: v ?? "" }))}
+                  style={{ width: "100%" }}
+                  options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
+                />
+              </Col>
             </Row>
 
-            <div>
-              <Text strong>Variant</Text>
-              <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 6 }}>
-                Optional. Pick a colour and/or size for this SKU.
-              </Text>
-              <Row gutter={8}>
-                <Col flex="1">
-                  <AntSelect
-                    allowClear
-                    placeholder="Colour"
-                    value={skuForm.color || undefined}
-                    onChange={(v) => setSkuForm((prev) => ({ ...prev, color: v ?? "" }))}
-                    style={{ width: "100%" }}
-                    options={PRODUCT_COLORS.map((c) => ({
-                      value: c,
-                      label: (
-                        <Space size={6}>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              width: 12,
-                              height: 12,
-                              borderRadius: 3,
-                              border: "1px solid #d9d9d9",
-                              background: swatchColor(c),
-                            }}
-                          />
-                          {c}
-                        </Space>
-                      ),
-                    }))}
-                  />
-                </Col>
-                <Col flex="1">
-                  <AntSelect
-                    allowClear
-                    placeholder="Size"
-                    value={skuForm.size || undefined}
-                    onChange={(v) => setSkuForm((prev) => ({ ...prev, size: v ?? "" }))}
-                    style={{ width: "100%" }}
-                    options={PRODUCT_SIZES.map((s) => ({ value: s, label: s }))}
-                  />
-                </Col>
-              </Row>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
+            <div className="mt-4">
+              <div className="flex items-center justify-between mb-3">
                 <Text strong>SKU Images</Text>
                 <Button type="button" variant="outline" size="sm" onClick={() => skuImageInputRef.current?.click()}>
                   <Upload className="size-4 mr-1" />
@@ -1692,13 +1685,13 @@ export function ProductManagement() {
                 className="hidden"
               />
               {skuForm.images.length > 0 ? (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-2 pt-1">
                   {skuForm.images.map((img, index) => (
                     <AntCard
                       key={index}
                       size="small"
                       className={`overflow-hidden ${img.isPrimary ? "ring-2 ring-primary" : ""}`}
-                      styles={{ body: { padding: 0 } }}
+                      styles={{ body: { padding: 0 }, actions: { margin: 0, padding: "6px 0" } }}
                       cover={
                         <AntImage
                           src={img.url}
@@ -1740,11 +1733,11 @@ export function ProductManagement() {
                 </div>
               ) : (
                 <div
-                  className="border-2 border-dashed rounded p-5 text-center cursor-pointer"
+                  className="border-2 border-dashed rounded-lg py-8 px-6 text-center cursor-pointer flex flex-col items-center justify-center gap-2"
                   onClick={() => skuImageInputRef.current?.click()}
                 >
-                  <ImageIcon className="size-8 mx-auto mb-1 text-muted-foreground" />
-                  <p className="text-sm text-muted-foreground">Click to upload</p>
+                  <ImageIcon className="size-8 text-muted-foreground shrink-0" />
+                  <p className="text-sm text-muted-foreground m-0">Click to upload</p>
                 </div>
               )}
             </div>

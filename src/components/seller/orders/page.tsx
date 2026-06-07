@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Package, Loader2, AlertCircle, Search, Filter, CheckCircle2, Truck, XCircle } from "lucide-react";
+import { Package, Loader2, AlertCircle, Search, Filter, CheckCircle2, XCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "../../ui/card";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { Badge } from "../../ui/badge";
+import { PortalStatusBadge } from "../../shared/components/portal-status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../../ui/dialog";
@@ -22,6 +22,7 @@ import {
   type OrderDto,
   type SellerStatus,
 } from "../../../lib/api/orders";
+import { Pagination } from "../../ui/pagination";
 
 const RESERVED_VARIANT_KEYS = new Set([
   "sellerSku", "SellerSku", "sellerSKU",
@@ -63,8 +64,8 @@ const ALLOWED_NEXT: Record<string, SellerStatus[]> = {
 };
 
 const STATUS_LABELS: Record<SellerStatus, { label: string; icon: typeof CheckCircle2; variant: "default" | "outline" | "destructive" }> = {
-  confirmed: { label: "Confirm",        icon: CheckCircle2, variant: "outline" },
-  delivered: { label: "Mark Delivered", icon: Truck,        variant: "default" },
+  confirmed: { label: "Confirm",         icon: CheckCircle2, variant: "outline" },
+  delivered: { label: "Mark Completed", icon: CheckCircle2, variant: "default" },
   cancelled: { label: "Cancel Order",   icon: XCircle,      variant: "destructive" },
 };
 
@@ -85,7 +86,8 @@ function StatusActions({
     mutationFn: ({ status, notes }: { status: SellerStatus; notes?: string }) =>
       updateSellerOrderStatus(orderId, status, notes),
     onSuccess: (_data, vars) => {
-      toast.success(`Order marked as ${vars.status}`);
+      const label = vars.status === "delivered" ? "completed" : vars.status;
+      toast.success(`Order marked as ${label}`);
       qc.invalidateQueries({ queryKey: ["seller-orders"] });
       qc.invalidateQueries({ queryKey: ["seller-order", orderId] });
       onDone?.();
@@ -183,38 +185,21 @@ function StatusActions({
   );
 }
 
+const STATUS_DISPLAY: Record<string, string> = {
+  delivered: "completed",
+};
+
+const fmtStatus = (status: string) => STATUS_DISPLAY[status] ?? status;
+
 const fmtVND = (n: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Math.round(n));
 
-const STATUS_COLORS: Record<string, string> = {
-  created: "bg-gray-500/10 text-gray-700 dark:text-gray-400",
-  confirmed: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
-  processing: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400",
-  shipped: "bg-purple-500/10 text-purple-700 dark:text-purple-400",
-  delivered: "bg-green-500/10 text-green-700 dark:text-green-400",
-  cancelled: "bg-red-500/10 text-red-700 dark:text-red-400",
-};
-
-// Payment status pill — Paid = green, Unpaid = yellow. Inline padding so the
-// text always has side space (like the order status badge).
-const PAYMENT_PILL: Record<string, { label: string; bg: string; fg: string }> = {
-  pending: { label: "Unpaid", bg: "#fef9c3", fg: "#a16207" },
-  processing: { label: "Processing", bg: "#dbeafe", fg: "#1d4ed8" },
-  completed: { label: "Paid", bg: "#dcfce7", fg: "#15803d" },
-  failed: { label: "Payment Failed", bg: "#fee2e2", fg: "#b91c1c" },
-  refunded: { label: "Refunded", bg: "#f3e8ff", fg: "#7e22ce" },
-};
-
 function PaymentPill({ status }: { status: string }) {
-  const cfg = PAYMENT_PILL[status] ?? { label: status, bg: "#e5e7eb", fg: "#4b5563" };
-  return (
-    <span
-      className="inline-flex items-center rounded-md text-xs font-medium"
-      style={{ padding: "0.25rem 0.625rem", backgroundColor: cfg.bg, color: cfg.fg }}
-    >
-      {cfg.label}
-    </span>
-  );
+  if (status === "failed") {
+    return <PortalStatusBadge status="failed" label="Payment Failed" />;
+  }
+  const key = status === "completed" ? "paid" : status === "pending" ? "unpaid" : status;
+  return <PortalStatusBadge status={key} />;
 }
 
 function OrderDetailDialog({ orderId }: { orderId: number }) {
@@ -240,7 +225,10 @@ function OrderDetailDialog({ orderId }: { orderId: number }) {
               <div>
                 <p className="text-muted-foreground">Status</p>
                 <div className="flex flex-col items-start gap-1">
-                  <Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge>
+                  <PortalStatusBadge
+                    status={order.status}
+                    label={order.status === "delivered" ? "Completed" : fmtStatus(order.status)}
+                  />
                   <PaymentPill status={order.paymentStatus} />
                 </div>
               </div>
@@ -291,13 +279,14 @@ function OrderDetailDialog({ orderId }: { orderId: number }) {
 
 export function OrderManagement() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["seller-orders", page],
-    queryFn: () => getSellerOrders(page, 20),
+    queryKey: ["seller-orders", page, pageSize],
+    queryFn: () => getSellerOrders(page, pageSize),
     // Always refetch when entering the page so newly-placed orders show up immediately
     // (instead of relying on the 5-minute global staleTime cache).
     refetchOnMount: "always",
@@ -306,7 +295,6 @@ export function OrderManagement() {
 
   const orders: OrderSummaryDto[] = data?.items ?? [];
   const totalCount = data?.totalCount ?? 0;
-  const totalPages = Math.ceil(totalCount / 20);
 
   const filtered = orders.filter((o) => {
     const matchSearch = o.orderNumber.toLowerCase().includes(search.toLowerCase());
@@ -340,13 +328,40 @@ export function OrderManagement() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div><h2>Order Management</h2><p className="text-muted-foreground">Track orders containing your products</p></div>
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Order Management</h2>
+          <p className="text-muted-foreground">Track orders containing your products</p>
+        </div>
       </div>
 
-      <div className="grid sm:grid-cols-3 gap-4">
-        <Card><CardContent className="p-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">New</p><p className="text-2xl mt-1">{newCount}</p></div><Package className="size-6 text-gray-600" /></div></CardContent></Card>
-        <Card><CardContent className="p-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">In Progress</p><p className="text-2xl mt-1">{inProgressCount}</p></div><Package className="size-6 text-blue-600" /></div></CardContent></Card>
-        <Card><CardContent className="p-6"><div className="flex items-center justify-between"><div><p className="text-sm text-muted-foreground">Delivered</p><p className="text-2xl mt-1">{deliveredCount}</p></div><Package className="size-6 text-green-600" /></div></CardContent></Card>
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">New</CardTitle>
+            <Package className="size-4 text-gray-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{newCount}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">In Progress</CardTitle>
+            <Package className="size-4 text-blue-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{inProgressCount}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Completed</CardTitle>
+            <Package className="size-4 text-green-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{deliveredCount}</div>
+          </CardContent>
+        </Card>
       </div>
 
       <Card>
@@ -362,7 +377,7 @@ export function OrderManagement() {
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="created">New (awaiting payment)</SelectItem>
                 <SelectItem value="confirmed">In Progress</SelectItem>
-                <SelectItem value="delivered">Delivered</SelectItem>
+                <SelectItem value="delivered">Completed</SelectItem>
                 <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
@@ -371,7 +386,9 @@ export function OrderManagement() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Orders</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-xl font-semibold">Orders</CardTitle>
+        </CardHeader>
         <CardContent>
           <div className="rounded-md border">
             <Table>
@@ -394,7 +411,12 @@ export function OrderManagement() {
                     <TableCell className="font-mono text-sm">{order.orderNumber}</TableCell>
                     <TableCell>{order.totalItems}</TableCell>
                     <TableCell className="font-medium">{fmtVND(order.totalAmount)}</TableCell>
-                    <TableCell><Badge className={STATUS_COLORS[order.status] ?? ""}>{order.status}</Badge></TableCell>
+                    <TableCell>
+                      <PortalStatusBadge
+                        status={order.status}
+                        label={order.status === "delivered" ? "Completed" : fmtStatus(order.status)}
+                      />
+                    </TableCell>
                     <TableCell><PaymentPill status={order.paymentStatus} /></TableCell>
                     <TableCell className="text-muted-foreground text-sm">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
                     <TableCell>
@@ -412,26 +434,16 @@ export function OrderManagement() {
               </TableBody>
             </Table>
           </div>
-          {orders.length > 0 && (
-            <div className="flex justify-center items-center gap-2 mt-4 text-sm text-muted-foreground">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-              <span>Page</span>
-              <Input
-                type="number"
-                min={1}
-                max={Math.max(totalPages, 1)}
-                key={page}
-                defaultValue={page}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
-                  const v = Math.trunc(Number((e.target as HTMLInputElement).value));
-                  if (Number.isFinite(v) && v >= 1) setPage(Math.min(v, Math.max(totalPages, 1)));
-                }}
-                className="h-8 w-16 text-center"
-              />
-              <span>of {Math.max(totalPages, 1)} · {totalCount} order{totalCount === 1 ? "" : "s"}</span>
-              <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-            </div>
+          {totalCount > 0 && (
+            <Pagination
+              current={page}
+              pageSize={pageSize}
+              total={totalCount}
+              onChange={(nextPage, nextSize) => {
+                setPage(nextPage);
+                setPageSize(nextSize);
+              }}
+            />
           )}
         </CardContent>
       </Card>

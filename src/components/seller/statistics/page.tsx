@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   DollarSign, Package, ShoppingCart, TrendingUp,
@@ -16,6 +16,9 @@ import {
   PieChart, Pie, Cell,
 } from "recharts";
 import { getSellerDashboard } from "../../../lib/api/statistics";
+import { Pagination, paginateData } from "../../ui/pagination";
+
+const TOP_PRODUCTS_PAGE_SIZE = 5;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -119,6 +122,12 @@ function StatCard({
 export function StatisticsPage() {
   const [trendDays, setTrendDays] = useState(30);
   const [useMock, setUseMock] = useState<boolean>(() => isMockEnabled());
+  const [topProductsPage, setTopProductsPage] = useState(1);
+  const [topProductsPageSize, setTopProductsPageSize] = useState(TOP_PRODUCTS_PAGE_SIZE);
+
+  useEffect(() => {
+    setTopProductsPage(1);
+  }, [trendDays, useMock]);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["seller-statistics", trendDays, useMock],
@@ -148,6 +157,13 @@ export function StatisticsPage() {
 
   const { revenue, orders, products, topProducts, revenueTrend } = data;
 
+  const safeTopProductsPage = Math.min(
+    topProductsPage,
+    Math.max(1, Math.ceil(topProducts.length / topProductsPageSize) || 1),
+  );
+  const pagedTopProducts = paginateData(topProducts, safeTopProductsPage, topProductsPageSize);
+  const topProductsRankOffset = (safeTopProductsPage - 1) * topProductsPageSize;
+
   const trendChartData = revenueTrend.map((p) => ({
     date: new Date(p.date).toLocaleDateString("en", {
       month: "short",
@@ -174,6 +190,14 @@ export function StatisticsPage() {
     orders.total > 0
       ? ((orders.cancelled / orders.total) * 100).toFixed(1)
       : "0.0";
+
+  const orderStatusItems = [
+    { label: "Pending", count: orders.pending, color: "bg-yellow-500" },
+    { label: "Processing", count: orders.processing, color: "bg-blue-500" },
+    { label: "Shipped", count: orders.shipped, color: "bg-purple-500" },
+    { label: "Delivered", count: orders.delivered, color: "bg-green-500" },
+    { label: "Cancelled", count: orders.cancelled, color: "bg-red-500" },
+  ];
 
   return (
     <div className="space-y-6">
@@ -314,74 +338,77 @@ export function StatisticsPage() {
         </Card>
       </div>
 
-      {/* ── Order Status + Top Products ──────────────────────────────────────── */}
-      <div className="grid gap-4 lg:grid-cols-5">
-        {/* Order Status Breakdown */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Order Status</CardTitle>
-            <CardDescription>Distribution of your orders by status</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {orders.total === 0 ? (
-              <p className="text-sm text-muted-foreground py-8 text-center">
-                No orders yet.
-              </p>
+      {/* ── Order Status ───────────────────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Order Status</CardTitle>
+          <CardDescription>Distribution of your orders by status</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            {orders.total > 0 ? (
+              <ResponsiveContainer width="100%" height={180}>
+                <PieChart>
+                  <Pie
+                    data={orderStatusData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={80}
+                    paddingAngle={2}
+                    dataKey="value"
+                  >
+                    {orderStatusData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: number) => [v, "Orders"]} />
+                </PieChart>
+              </ResponsiveContainer>
             ) : (
-              <div className="space-y-4">
-                <ResponsiveContainer width="100%" height={180}>
-                  <PieChart>
-                    <Pie
-                      data={orderStatusData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={50}
-                      outerRadius={80}
-                      paddingAngle={2}
-                      dataKey="value"
-                    >
-                      {orderStatusData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(v: number) => [v, "Orders"]} />
-                  </PieChart>
-                </ResponsiveContainer>
+              <div className="rounded-lg border bg-muted/50 px-4 py-8 text-center">
+                <ShoppingCart className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                <p className="text-sm font-medium">No orders in this period</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Charts and rates will appear once you receive orders.
+                </p>
+              </div>
+            )}
 
-                <div className="space-y-2">
-                  {[
-                    { label: "Pending", count: orders.pending, color: "bg-yellow-500" },
-                    { label: "Processing", count: orders.processing, color: "bg-blue-500" },
-                    { label: "Shipped", count: orders.shipped, color: "bg-purple-500" },
-                    { label: "Delivered", count: orders.delivered, color: "bg-green-500" },
-                    { label: "Cancelled", count: orders.cancelled, color: "bg-red-500" },
-                  ].map(({ label, count, color }) => {
-                    const pct =
-                      orders.total > 0
-                        ? ((count / orders.total) * 100).toFixed(0)
-                        : "0";
-                    return (
-                      <div key={label} className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-2">
-                          <div className={`size-2.5 rounded-full ${color}`} />
-                          <span className="text-muted-foreground">{label}</span>
-                        </div>
-                        <span className="font-medium">
-                          {count}
-                          <span className="text-muted-foreground font-normal ml-1">
-                            ({pct}%)
-                          </span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+            <div className="rounded-lg border bg-muted/50 p-4">
+              <div className="grid grid-cols-5 gap-2 text-center text-xs text-muted-foreground">
+                {orderStatusItems.map(({ label, color }) => (
+                  <div key={label} className="flex flex-col items-center gap-1">
+                    <div className={`size-2.5 rounded-full ${color}`} />
+                    <span>{label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-5 gap-2 text-center text-sm font-medium mt-2">
+                {orderStatusItems.map(({ label, count }) => {
+                  const pct =
+                    orders.total > 0
+                      ? ((count / orders.total) * 100).toFixed(0)
+                      : "0";
+                  return (
+                    <div key={label}>
+                      {count}
+                      <span className="text-muted-foreground text-xs font-normal ml-1">
+                        ({pct}%)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
-                <div className="pt-2 border-t flex justify-between text-xs text-muted-foreground">
+            {orders.total > 0 && (
+              <div className="rounded-lg border bg-muted/50 p-4 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between">
                   <span>Fulfillment rate</span>
                   <span className="font-semibold text-green-600">{fulfillmentRate}%</span>
                 </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
+                <div className="flex items-center justify-between mt-2">
                   <span>Cancellation rate</span>
                   <span
                     className={`font-semibold ${
@@ -393,70 +420,89 @@ export function StatisticsPage() {
                 </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </CardContent>
+      </Card>
 
-        {/* Top Products */}
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle>Top Products</CardTitle>
-            <CardDescription>
-              Best performers by revenue (last {trendDays} days)
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {topProducts.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-8 text-center">
-                No sales data yet.
+      {/* ── Top Products ───────────────────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Top Products</CardTitle>
+          <CardDescription>
+            Best performers by revenue (last {trendDays} days)
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {topProducts.length === 0 ? (
+            <div className="rounded-lg border bg-muted/50 px-4 py-8 text-center">
+              <Package className="size-7 mx-auto mb-2 text-muted-foreground/40" />
+              <p className="text-sm font-medium">No sales data yet</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Top performers will show here once products sell.
               </p>
-            ) : (
+            </div>
+          ) : (
+            <>
               <div className="space-y-1">
-                {topProducts.map((product, i) => {
+                {pagedTopProducts.map((product, i) => {
                   const maxRevenue = topProducts[0]?.revenue ?? 1;
                   const barWidth = ((product.revenue / maxRevenue) * 100).toFixed(0);
                   return (
-                    <div key={product.productId} className="py-2 border-b last:border-0">
+                    <div key={product.productId} className="p-2 border-b last:border-0">
                       <div className="flex items-center gap-3">
                         <span className="text-sm font-semibold text-muted-foreground w-5 shrink-0 text-right">
-                          {i + 1}
+                          {topProductsRankOffset + i + 1}
                         </span>
-                        {product.thumbnailUrl ? (
-                          <img
-                            src={product.thumbnailUrl}
-                            alt={product.productName}
-                            className="size-9 rounded object-cover shrink-0 border"
-                          />
-                        ) : (
-                          <div className="size-9 rounded bg-muted shrink-0 flex items-center justify-center">
-                            <Package className="size-4 text-muted-foreground" />
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate leading-tight">
-                            {product.productName}
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {product.unitsSold} units sold
-                          </p>
-                          <div className="mt-1.5 h-1 bg-muted rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-primary rounded-full"
-                              style={{ width: `${barWidth}%` }}
-                            />
-                          </div>
+                      {product.thumbnailUrl ? (
+                        <img
+                          src={product.thumbnailUrl}
+                          alt={product.productName}
+                          className="size-9 rounded object-cover shrink-0 border"
+                        />
+                      ) : (
+                        <div className="size-9 rounded bg-muted shrink-0 flex items-center justify-center">
+                          <Package className="size-4 text-muted-foreground" />
                         </div>
-                        <span className="text-sm font-semibold shrink-0 text-right min-w-[70px]">
-                          {fmtCurrency(product.revenue)}
-                        </span>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate leading-tight">
+                          {product.productName}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {product.unitsSold} units sold
+                        </p>
+                        <div className="mt-2 h-1 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-primary rounded-full"
+                            style={{ width: `${barWidth}%` }}
+                          />
+                        </div>
                       </div>
+                      <span className="text-sm font-semibold shrink-0 text-right min-w-[70px]">
+                        {fmtCurrency(product.revenue)}
+                      </span>
                     </div>
-                  );
-                })}
+                  </div>
+                );
+              })}
               </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              {topProducts.length > topProductsPageSize && (
+                <Pagination
+                  current={safeTopProductsPage}
+                  pageSize={topProductsPageSize}
+                  total={topProducts.length}
+                  onChange={(page, size) => {
+                    setTopProductsPage(page);
+                    setTopProductsPageSize(size);
+                  }}
+                  showSizeChanger={false}
+                  pageSizeOptions={[5, 10]}
+                />
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Revenue vs Orders Comparison ─────────────────────────────────────── */}
       <Card>
@@ -526,7 +572,7 @@ export function StatisticsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid sm:grid-cols-4 gap-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 label: "Total Products",
@@ -538,13 +584,13 @@ export function StatisticsPage() {
                 label: "Active",
                 count: products.active,
                 sublabel: "Listed & selling",
-                className: "text-green-600",
+                className: "text-green-600 dark:text-green-400",
               },
               {
                 label: "Low Stock",
                 count: products.lowStock,
                 sublabel: "Below reorder point",
-                className: "text-yellow-600",
+                className: "text-yellow-600 dark:text-yellow-400",
               },
               {
                 label: "Out of Stock",
@@ -553,29 +599,34 @@ export function StatisticsPage() {
                 className: "text-red-500",
               },
             ].map(({ label, count, sublabel, className }) => (
-              <div key={label} className="text-center">
-                <p className={`text-3xl font-bold ${className}`}>{count}</p>
-                <p className="text-sm font-medium mt-1">{label}</p>
-                <p className="text-xs text-muted-foreground">{sublabel}</p>
+              <div key={label} className="rounded-lg border bg-muted/50 p-4">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className={`text-2xl font-bold mt-1 ${className}`}>{count}</p>
+                <p className="text-xs text-muted-foreground mt-1">{sublabel}</p>
               </div>
             ))}
           </div>
 
           {(products.lowStock > 0 || products.outOfStock > 0) && (
-            <div className="mt-4 pt-4 border-t flex flex-wrap gap-2 items-center">
-              <AlertTriangle className="size-4 text-yellow-500" />
-              <span className="text-sm text-muted-foreground">Action needed:</span>
-              {products.outOfStock > 0 && (
-                <Badge variant="destructive">{products.outOfStock} Out of Stock</Badge>
-              )}
-              {products.lowStock > 0 && (
-                <Badge className="bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/30">
-                  {products.lowStock} Low Stock
-                </Badge>
-              )}
-              <span className="text-xs text-muted-foreground ml-auto">
+            <div className="mt-4 rounded-lg border bg-muted/50 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <AlertTriangle className="size-4 text-yellow-600 shrink-0 dark:text-yellow-400" />
+                <span className="text-sm text-muted-foreground">Action needed:</span>
+                {products.outOfStock > 0 && (
+                  <Badge variant="destructive">{products.outOfStock} out of stock</Badge>
+                )}
+                {products.lowStock > 0 && (
+                  <Badge className="bg-yellow-500/10 text-yellow-700 dark:text-yellow-400">
+                    {products.lowStock} low stock
+                  </Badge>
+                )}
+              </div>
+              <a
+                href="/inventory"
+                className="text-xs font-medium text-primary hover:underline mt-2 inline-block"
+              >
                 Go to Inventory to restock
-              </span>
+              </a>
             </div>
           )}
         </CardContent>

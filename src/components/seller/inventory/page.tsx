@@ -262,7 +262,7 @@ export function InventoryManagement() {
       )}
 
       {lowStock.length > 0 && (
-        <Card className="border-yellow-500/40 bg-yellow-500/5">
+        <Card className="border-yellow-500/40 bg-white dark:bg-card">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400 shrink-0">
               <AlertTriangle className="size-5" />
@@ -287,52 +287,46 @@ export function InventoryManagement() {
       )}
 
       {/* ── KPI Cards ────────────────────────────────────────────────────── */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardContent className="p-6 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Total SKUs</p>
-              <p className="text-2xl font-bold mt-1">{allItems.length}</p>
-            </div>
-            <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
-              <Package className="size-6 text-primary" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total SKUs</CardTitle>
+            <Package className="size-4 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tabular-nums">{allItems.length}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Low Stock</CardTitle>
+            <AlertTriangle className="size-4 text-yellow-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tabular-nums text-yellow-600 dark:text-yellow-400">
+              {lowStock.length}
             </div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-6 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Low Stock</p>
-              <p className="text-2xl font-bold mt-1 text-yellow-600">{lowStock.length}</p>
-            </div>
-            <div className="size-12 rounded-full bg-yellow-500/10 flex items-center justify-center">
-              <AlertTriangle className="size-6 text-yellow-600" />
-            </div>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Out of Stock</CardTitle>
+            <XCircle className="size-4 text-red-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tabular-nums text-red-600">{outOfStock.length}</div>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-6 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Out of Stock</p>
-              <p className="text-2xl font-bold mt-1 text-red-600">{outOfStock.length}</p>
-            </div>
-            <div className="size-12 rounded-full bg-red-500/10 flex items-center justify-center">
-              <XCircle className="size-6 text-red-600" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Stock Value</p>
-              <p className="text-2xl font-bold mt-1">
-                {totalValue >= 1_000_000
-                  ? `${(totalValue / 1_000_000).toFixed(1)}M ₫`
-                  : `${(totalValue / 1_000).toFixed(0)}K ₫`}
-              </p>
-            </div>
-            <div className="size-12 rounded-full bg-green-500/10 flex items-center justify-center">
-              <TrendingUp className="size-6 text-green-600" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Stock Value</CardTitle>
+            <TrendingUp className="size-4 text-green-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tabular-nums">
+              {totalValue >= 1_000_000
+                ? `${(totalValue / 1_000_000).toFixed(1)}M ₫`
+                : `${(totalValue / 1_000).toFixed(0)}K ₫`}
             </div>
           </CardContent>
         </Card>
@@ -370,7 +364,7 @@ export function InventoryManagement() {
       {/* ── Table ────────────────────────────────────────────────────────── */}
       <Card>
         <CardHeader>
-          <CardTitle>Inventory Items</CardTitle>
+          <CardTitle className="text-xl font-semibold">Inventory Items</CardTitle>
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="stock">
