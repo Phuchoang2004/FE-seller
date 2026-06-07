@@ -1,21 +1,22 @@
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
   DollarSign, Package, ShoppingCart, TrendingUp,
-  Loader2, AlertCircle, AlertTriangle,
-  BarChart2, ArrowUpRight, ArrowDownRight, FlaskConical,
+  Loader2, AlertCircle,
+  BarChart2, ArrowUpRight, ArrowDownRight,
 } from "lucide-react";
-import { isMockEnabled, setMockEnabled, buildMockSellerDashboard } from "../../../lib/mock-data";
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from "../../ui/card";
-import { Badge } from "../../ui/badge";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer, Legend,
   PieChart, Pie, Cell,
 } from "recharts";
-import { getSellerDashboard } from "../../../lib/api/statistics";
+import { getUploadUrl } from "../../../lib/api/client";
+import { useSellerDashboard } from "../../../hooks/useSellerDashboard";
+import { toTrendChartData } from "../../../lib/chart-utils";
+import { InventoryAlertBanner } from "../../shared/components/inventory-alert-banner";
 import { Pagination, paginateData } from "../../ui/pagination";
 
 const TOP_PRODUCTS_PAGE_SIZE = 5;
@@ -120,23 +121,16 @@ function StatCard({
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export function StatisticsPage() {
+  const navigate = useNavigate();
   const [trendDays, setTrendDays] = useState(30);
-  const [useMock, setUseMock] = useState<boolean>(() => isMockEnabled());
   const [topProductsPage, setTopProductsPage] = useState(1);
   const [topProductsPageSize, setTopProductsPageSize] = useState(TOP_PRODUCTS_PAGE_SIZE);
 
   useEffect(() => {
     setTopProductsPage(1);
-  }, [trendDays, useMock]);
+  }, [trendDays]);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["seller-statistics", trendDays, useMock],
-    queryFn: () =>
-      useMock
-        ? Promise.resolve(buildMockSellerDashboard(trendDays))
-        : getSellerDashboard(trendDays),
-    staleTime: 5 * 60 * 1000,
-  });
+  const { data, isLoading, isError } = useSellerDashboard(trendDays);
 
   if (isLoading) {
     return (
@@ -164,14 +158,7 @@ export function StatisticsPage() {
   const pagedTopProducts = paginateData(topProducts, safeTopProductsPage, topProductsPageSize);
   const topProductsRankOffset = (safeTopProductsPage - 1) * topProductsPageSize;
 
-  const trendChartData = revenueTrend.map((p) => ({
-    date: new Date(p.date).toLocaleDateString("en", {
-      month: "short",
-      day: "numeric",
-    }),
-    revenue: p.revenue,
-    orders: p.orders,
-  }));
+  const trendChartData = toTrendChartData(revenueTrend);
 
   const orderStatusData = [
     { name: "Pending", value: orders.pending, color: ORDER_STATUS_COLORS.Pending },
@@ -207,33 +194,9 @@ export function StatisticsPage() {
           <h2 className="text-2xl font-semibold tracking-tight">Statistics</h2>
           <p className="text-muted-foreground">
             Detailed analytics for your store over the last {trendDays} days.
-            {useMock && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-                <FlaskConical className="size-3" /> Mock data
-              </span>
-            )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !useMock;
-              setUseMock(next);
-              setMockEnabled(next);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
-              useMock
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
-                : "border-border bg-background text-muted-foreground hover:text-foreground"
-            }`}
-            title="Toggle mock data for testing the statistics UI"
-          >
-            <FlaskConical className="size-4" />
-            {useMock ? "Mock: ON" : "Mock: OFF"}
-          </button>
-          <PeriodSelector value={trendDays} onChange={setTrendDays} />
-        </div>
+        <PeriodSelector value={trendDays} onChange={setTrendDays} />
       </div>
 
       {/* ── KPI Cards ───────────────────────────────────────────────────────── */}
@@ -455,7 +418,7 @@ export function StatisticsPage() {
                         </span>
                       {product.thumbnailUrl ? (
                         <img
-                          src={product.thumbnailUrl}
+                          src={getUploadUrl(product.thumbnailUrl)}
                           alt={product.productName}
                           className="size-9 rounded object-cover shrink-0 border"
                         />
@@ -608,25 +571,37 @@ export function StatisticsPage() {
           </div>
 
           {(products.lowStock > 0 || products.outOfStock > 0) && (
-            <div className="mt-4 rounded-lg border bg-muted/50 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <AlertTriangle className="size-4 text-yellow-600 shrink-0 dark:text-yellow-400" />
-                <span className="text-sm text-muted-foreground">Action needed:</span>
-                {products.outOfStock > 0 && (
-                  <Badge variant="destructive">{products.outOfStock} out of stock</Badge>
-                )}
-                {products.lowStock > 0 && (
-                  <Badge className="bg-yellow-500/10 text-yellow-700 dark:text-yellow-400">
-                    {products.lowStock} low stock
-                  </Badge>
-                )}
-              </div>
-              <a
-                href="/inventory"
-                className="text-xs font-medium text-primary hover:underline mt-2 inline-block"
-              >
-                Go to Inventory to restock
-              </a>
+            <div className="mt-4 space-y-3">
+              {products.outOfStock > 0 && (
+                <InventoryAlertBanner
+                  variant="out_of_stock"
+                  count={products.outOfStock}
+                  footer={
+                    <button
+                      type="button"
+                      onClick={() => navigate("/inventory")}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Go to Inventory to restock
+                    </button>
+                  }
+                />
+              )}
+              {products.lowStock > 0 && (
+                <InventoryAlertBanner
+                  variant="low_stock"
+                  count={products.lowStock}
+                  footer={
+                    <button
+                      type="button"
+                      onClick={() => navigate("/inventory")}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Go to Inventory to restock
+                    </button>
+                  }
+                />
+              )}
             </div>
           )}
         </CardContent>

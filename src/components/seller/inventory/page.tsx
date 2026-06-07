@@ -16,6 +16,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "../../ui/dialog";
 import { Label } from "../../ui/label";
+import { InventoryAlertBanner } from "../../shared/components/inventory-alert-banner";
 import { Pagination, paginateData } from "../../ui/pagination";
 import { fetchSellerSkus } from "../../../lib/api/products";
 import { updateInventory, type InventoryUpdatePayload } from "../../../lib/api/inventories";
@@ -237,53 +238,29 @@ export function InventoryManagement() {
 
       {/* ── Warning Banners ─────────────────────────────────────────────── */}
       {outOfStock.length > 0 && (
-        <Card className="border-red-500/40 bg-red-500/5">
-          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-center gap-2 text-red-600 dark:text-red-400 shrink-0">
-              <XCircle className="size-5" />
-              <span className="font-semibold">{outOfStock.length} Out of Stock</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {outOfStock.slice(0, 6).map((i) => (
-                <button
-                  key={i.skuId}
-                  onClick={() => openEdit(i)}
-                  className="text-xs rounded px-2 py-0.5 bg-red-500/15 text-red-700 dark:text-red-400 hover:bg-red-500/25 transition-colors font-mono"
-                >
-                  {i.sku}
-                </button>
-              ))}
-              {outOfStock.length > 6 && (
-                <span className="text-xs text-red-500">+{outOfStock.length - 6} more</span>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        <InventoryAlertBanner
+          variant="out_of_stock"
+          count={outOfStock.length}
+          chips={outOfStock.slice(0, 6).map((item) => ({
+            key: item.skuId ?? item.sku,
+            label: item.sku,
+            onClick: () => openEdit(item),
+          }))}
+          moreCount={Math.max(0, outOfStock.length - 6)}
+        />
       )}
 
       {lowStock.length > 0 && (
-        <Card className="border-yellow-500/40 bg-white dark:bg-card">
-          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-center gap-2 text-yellow-600 dark:text-yellow-400 shrink-0">
-              <AlertTriangle className="size-5" />
-              <span className="font-semibold">{lowStock.length} Low Stock</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {lowStock.slice(0, 6).map((i) => (
-                <button
-                  key={i.skuId}
-                  onClick={() => openEdit(i)}
-                  className="text-xs rounded px-2 py-0.5 bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-500/25 transition-colors font-mono"
-                >
-                  {i.sku} ({i.stock}/{i.reorderPoint ?? 0})
-                </button>
-              ))}
-              {lowStock.length > 6 && (
-                <span className="text-xs text-yellow-600">+{lowStock.length - 6} more</span>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        <InventoryAlertBanner
+          variant="low_stock"
+          count={lowStock.length}
+          chips={lowStock.slice(0, 6).map((item) => ({
+            key: item.skuId ?? item.sku,
+            label: `${item.sku} (${item.stock}/${item.reorderPoint ?? 0})`,
+            onClick: () => openEdit(item),
+          }))}
+          moreCount={Math.max(0, lowStock.length - 6)}
+        />
       )}
 
       {/* ── KPI Cards ────────────────────────────────────────────────────── */}

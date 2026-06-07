@@ -1,14 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import {
-  DollarSign, Package, ShoppingCart, TrendingUp, AlertTriangle,
+  DollarSign, Package, ShoppingCart, TrendingUp,
   TrendingDown, Loader2, AlertCircle,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../ui/card";
-import { Badge } from "../../ui/badge";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { getSellerDashboard } from "../../../lib/api/statistics";
+import { getUploadUrl } from "../../../lib/api/client";
+import { useSellerDashboard } from "../../../hooks/useSellerDashboard";
+import { toTrendChartData } from "../../../lib/chart-utils";
+import { InventoryAlertBanner } from "../../shared/components/inventory-alert-banner";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -29,11 +31,8 @@ function GrowthBadge({ pct }: { pct: number | null }) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function SellerDashboard() {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["seller-dashboard"],
-    queryFn: () => getSellerDashboard(30),
-    staleTime: 5 * 60 * 1000,
-  });
+  const navigate = useNavigate();
+  const { data, isLoading, isError } = useSellerDashboard(30);
 
   if (isLoading) {
     return (
@@ -54,11 +53,7 @@ export function SellerDashboard() {
 
   const { revenue, orders, products, topProducts, revenueTrend } = data;
 
-  const trendChartData = revenueTrend.map((p) => ({
-    date: new Date(p.date).toLocaleDateString("en", { month: "short", day: "numeric" }),
-    revenue: p.revenue,
-    orders: p.orders,
-  }));
+  const trendChartData = toTrendChartData(revenueTrend);
 
   return (
     <div className="space-y-6">
@@ -200,7 +195,7 @@ export function SellerDashboard() {
                     <span className="text-sm text-muted-foreground w-5 text-right shrink-0">{i + 1}</span>
                     {product.thumbnailUrl && (
                       <img
-                        src={product.thumbnailUrl}
+                        src={getUploadUrl(product.thumbnailUrl)}
                         alt={product.productName}
                         className="size-8 rounded object-cover shrink-0"
                       />
@@ -293,19 +288,37 @@ export function SellerDashboard() {
           </div>
 
           {(products.outOfStock > 0 || products.lowStock > 0) && (
-            <div className="mt-4 rounded-lg border bg-muted/50">
-              <div className="flex flex-wrap items-center gap-2 p-4">
-                <AlertTriangle className="size-4 text-yellow-600 shrink-0 dark:text-yellow-400" />
-                <span className="text-sm text-muted-foreground">Needs attention:</span>
-                {products.outOfStock > 0 && (
-                  <Badge variant="destructive">{products.outOfStock} out of stock</Badge>
-                )}
-                {products.lowStock > 0 && (
-                  <Badge className="bg-yellow-500/10 text-yellow-700 dark:text-yellow-400">
-                    {products.lowStock} low stock
-                  </Badge>
-                )}
-              </div>
+            <div className="mt-4 space-y-3">
+              {products.outOfStock > 0 && (
+                <InventoryAlertBanner
+                  variant="out_of_stock"
+                  count={products.outOfStock}
+                  footer={
+                    <button
+                      type="button"
+                      onClick={() => navigate("/inventory")}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Go to Inventory to restock
+                    </button>
+                  }
+                />
+              )}
+              {products.lowStock > 0 && (
+                <InventoryAlertBanner
+                  variant="low_stock"
+                  count={products.lowStock}
+                  footer={
+                    <button
+                      type="button"
+                      onClick={() => navigate("/inventory")}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Go to Inventory to restock
+                    </button>
+                  }
+                />
+              )}
             </div>
           )}
         </CardContent>
